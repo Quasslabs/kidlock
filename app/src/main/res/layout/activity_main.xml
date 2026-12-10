@@ -147,6 +147,13 @@
                 android:layout_marginTop="8dp"
                 android:text="Block developer options and USB debugging (turn off before installing updates)" />
 
+            <androidx.appcompat.widget.SwitchCompat
+                android:id="@+id/adbSwitch"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="Allow a computer to manage KidLock over ADB: install apps and change the allowed apps without this screen. Keeps USB debugging on, so anyone with a cable and an authorized computer can change settings." />
+
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"

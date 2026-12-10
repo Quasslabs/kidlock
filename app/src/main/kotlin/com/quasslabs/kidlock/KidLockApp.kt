@@ -68,6 +68,7 @@ object KidLock {
     private const val KEY_PIN_LOCKED_UNTIL = "pin_locked_until"
     private const val KEY_MODE = "mode"
     const val KEY_BLOCK_DEBUGGING = "block_debugging"
+    const val KEY_ADB_CONTROL = "adb_control"
     const val KEY_HOME_SCREEN = "home_screen"
     const val KEY_POWER_EXIT = "power_exit"
     private const val KEY_KID_LEVEL = "kid_level"
@@ -125,6 +126,26 @@ object KidLock {
     fun allowedPackages(context: Context): Set<String> =
         prefs(context).getStringSet(KEY_PACKAGES, emptySet()) ?: emptySet()
 
+    /**
+     * Adds or removes one app from the allowlist. Returns false if nothing changed.
+     * Synchronized on KidLock, like applyPolicies, because ADB calls arrive on binder threads.
+     */
+    @Synchronized
+    fun setAllowed(context: Context, packageName: String, allowed: Boolean): Boolean {
+        val current = allowedPackages(context)
+        val next = if (allowed) current + packageName else current - packageName
+        if (next == current) return false
+        // Copy into a new set: SharedPreferences must not be handed back the set it returned.
+        prefs(context).edit().putStringSet(KEY_PACKAGES, HashSet(next)).apply()
+        return true
+    }
+
+    /**
+     * Whether a computer connected over ADB may change KidLock's settings (see AdbControlProvider).
+     * Off by default. While it is on, USB debugging stays allowed, because ADB is the only way in.
+     */
+    fun adbControl(context: Context) = prefs(context).getBoolean(KEY_ADB_CONTROL, false)
+
     /** Every app with a home-screen icon, except KidLock itself, sorted by name. */
     fun launchableApps(context: Context): List<AllowedApp> = launcherApps(context) { true }
 
@@ -139,6 +160,8 @@ object KidLock {
             .sortedBy { it.label.lowercase() }
     }
 
+    /** Synchronized so a stale allowlist from one thread cannot land after a newer one. */
+    @Synchronized
     fun applyPolicies(context: Context) {
         if (!isDeviceOwner(context)) return
         val dpm = dpm(context)
@@ -148,7 +171,8 @@ object KidLock {
         BASE_RESTRICTIONS.forEach { dpm.addUserRestriction(admin, it) }
         val total = mode(context) == Mode.TOTAL
         TOTAL_RESTRICTIONS.forEach { setRestriction(dpm, admin, it, total) }
-        setRestriction(dpm, admin, UserManager.DISALLOW_DEBUGGING_FEATURES, prefs.getBoolean(KEY_BLOCK_DEBUGGING, true))
+        val blockDebugging = prefs.getBoolean(KEY_BLOCK_DEBUGGING, true) && !adbControl(context)
+        setRestriction(dpm, admin, UserManager.DISALLOW_DEBUGGING_FEATURES, blockDebugging)
 
         // KidLock itself must be allowlisted so LockActivity can be the root of the locked task.
         val packages = allowedPackages(context) + context.packageName
