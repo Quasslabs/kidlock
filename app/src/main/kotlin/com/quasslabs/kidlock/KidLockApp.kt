@@ -288,7 +288,8 @@ object KidLock {
         ALL_RESTRICTIONS.forEach { dpm.clearUserRestriction(admin, it) }
         dpm.setLockTaskPackages(admin, emptyArray())
         setHomeScreen(context, false)
-        prefs(context).edit().remove(KEY_HOME_SCREEN).apply()
+        // A new setup must not start paused.
+        prefs(context).edit().remove(KEY_HOME_SCREEN).remove(KEY_PAUSED).apply()
         dpm.clearDeviceOwnerApp(context.packageName)
     }
 

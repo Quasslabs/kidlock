@@ -51,6 +51,8 @@ class AdbControlProvider : ContentProvider() {
 
     private fun setPaused(context: Context, arg: String?): String {
         val on = AdbControl.parseSwitch(arg) ?: return "error: use on or off"
+        // Same rule as the button: without a PIN, anyone could resume or change settings while paused.
+        if (on && !KidLock.hasPin(context)) return "error: set a PIN first"
         KidLock.setPaused(context, on)
         return if (on) "KidLock paused; nothing is enforced until it is resumed" else "KidLock resumed"
     }

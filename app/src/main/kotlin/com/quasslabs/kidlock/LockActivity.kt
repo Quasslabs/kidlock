@@ -267,11 +267,9 @@ class LockActivity : AppCompatActivity() {
                 return
             }
             if (KidLock.isPaused(this)) {
-                // Paused: open the app without a session, once, and step out of the way.
-                if (!launched) {
-                    intent.getStringExtra(EXTRA_PACKAGE)?.let { packageManager.getLaunchIntentForPackage(it) }
-                        ?.let { startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                }
+                // Paused: open the app without a session, once, and step out of the way. Kept out of
+                // Recents, so after Resume the child cannot swipe back into an unlocked copy.
+                if (!launched) launchTarget(Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS)
                 finish()
                 return
             }
@@ -296,14 +294,14 @@ class LockActivity : AppCompatActivity() {
         outState.putBoolean(STATE_LAUNCHED, launched)
     }
 
-    private fun launchTarget() {
+    private fun launchTarget(extraFlags: Int = 0) {
         val pkg = intent.getStringExtra(EXTRA_PACKAGE) ?: return
         val launch = packageManager.getLaunchIntentForPackage(pkg)
         if (launch == null) {
             Toast.makeText(this, "App is not installed", Toast.LENGTH_SHORT).show()
             return
         }
-        startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or extraFlags))
     }
 
     companion object {

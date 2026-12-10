@@ -181,7 +181,7 @@ The reply is a `Bundle[{result=...}]` line. A refused call shows a `SecurityExce
 
 From a computer with ADB control on, run `set-paused --arg on` or `--arg off`. `status` shows `paused=true` while it is paused.
 
-While KidLock is paused, nothing protects the device: anyone holding it can factory reset it, add users, or change any setting.
+While KidLock is paused, nothing protects the device: anyone holding it can factory reset it, add users, or change any setting. Resume cannot close apps that were opened while paused, so close them (and clear Recents) before handing the device back. Apply still saves settings while paused; they take effect on Resume.
 
 ## Daily use
 

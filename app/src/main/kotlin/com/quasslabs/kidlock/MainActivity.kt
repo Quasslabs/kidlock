@@ -252,7 +252,7 @@ class MainActivity : AppCompatActivity() {
         pinField.text.clear()
         pinConfirmField.text.clear()
         settingsUnlocked = false
-        toast("Applied")
+        toast(if (KidLock.isPaused(this)) "Saved. Takes effect when you resume KidLock." else "Applied")
         render()
     }
 
@@ -285,7 +285,8 @@ class MainActivity : AppCompatActivity() {
         val pause = !KidLock.isPaused(this)
         KidLock.setPaused(this, pause)
         settingsUnlocked = false
-        toast(if (pause) "KidLock paused" else "KidLock resumed")
+        // Resume cannot close apps opened while paused, so the parent has to.
+        toast(if (pause) "KidLock paused" else "KidLock resumed. Close any apps opened while it was paused.")
         render()
     }
 
