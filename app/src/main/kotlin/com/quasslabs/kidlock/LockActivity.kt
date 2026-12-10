@@ -266,6 +266,15 @@ class LockActivity : AppCompatActivity() {
                 finish()
                 return
             }
+            if (KidLock.isPaused(this)) {
+                // Paused: open the app without a session, once, and step out of the way.
+                if (!launched) {
+                    intent.getStringExtra(EXTRA_PACKAGE)?.let { packageManager.getLaunchIntentForPackage(it) }
+                        ?.let { startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                }
+                finish()
+                return
+            }
             if (!KidLock.dpm(this).isLockTaskPermitted(packageName)) {
                 // Without the allowlist, startLockTask() would show the screen-pinning prompt on every resume.
                 Toast.makeText(this, "Open KidLock settings and tap Apply first", Toast.LENGTH_LONG).show()
