@@ -222,6 +222,8 @@ class MainActivity : AppCompatActivity() {
         // parent changed here overwrites what is stored (see SettingsMerge).
         synchronized(KidLock) {
             val prefs = KidLock.prefs(this)
+            // As before, Apply drops entries for apps that are gone or have no home-screen icon.
+            val installed = KidLock.launchableApps(this).map { it.packageName }.toSet()
             prefs.edit()
                 .putBoolean(KidLock.KEY_BLOCK_DEBUGGING, SettingsMerge.switch(
                     shownBlockDebugging, debugSwitch.isChecked, prefs.getBoolean(KidLock.KEY_BLOCK_DEBUGGING, true)))
@@ -230,7 +232,8 @@ class MainActivity : AppCompatActivity() {
                 .putBoolean(KidLock.KEY_HOME_SCREEN, homeSwitch.isChecked)
                 .putBoolean(KidLock.KEY_POWER_EXIT, powerSwitch.isChecked)
                 .putStringSet(KidLock.KEY_PACKAGES, HashSet(SettingsMerge.allowed(
-                    shownAllowed, selected, KidLock.allowedPackages(this))))
+                    shownAllowed, selected, KidLock.allowedPackages(this)
+                ).filter { it in installed }))
                 .commit()
             KidLock.applyPolicies(this)
         }

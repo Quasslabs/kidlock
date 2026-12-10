@@ -212,6 +212,7 @@ object KidLock {
      * Emptying the allowlist makes Android drop every locked task and leave lock task mode;
      * then the allowlist is restored.
      */
+    @Synchronized
     private fun forceEndSession(context: Context) {
         if (!isDeviceOwner(context)) return
         dpm(context).setLockTaskPackages(admin(context), emptyArray())
