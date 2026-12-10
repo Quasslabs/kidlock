@@ -16,7 +16,8 @@ object AdbControl {
         ALLOW("allow", true),
         DISALLOW("disallow", true),
         SET_ADB_CONTROL("set-adb-control", true),
-        SET_BLOCK_DEBUGGING("set-block-debugging", true);
+        SET_BLOCK_DEBUGGING("set-block-debugging", true),
+        SET_PAUSED("set-paused", true);
 
         companion object {
             fun from(method: String?): Command? = entries.firstOrNull { it.method == method }

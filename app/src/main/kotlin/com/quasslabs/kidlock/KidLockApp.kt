@@ -71,6 +71,7 @@ object KidLock {
     const val KEY_ADB_CONTROL = "adb_control"
     const val KEY_HOME_SCREEN = "home_screen"
     const val KEY_POWER_EXIT = "power_exit"
+    const val KEY_PAUSED = "paused"
     private const val KEY_KID_LEVEL = "kid_level"
     const val KEY_PACKAGES = "packages"
 
@@ -92,6 +93,9 @@ object KidLock {
         add(UserManager.DISALLOW_CONFIG_MOBILE_NETWORKS)
         if (Build.VERSION.SDK_INT >= 35) add(DISALLOW_SIM_GLOBALLY)
     }
+
+    /** Every restriction KidLock may set, for pausing and for removing Device Owner. */
+    private val ALL_RESTRICTIONS = BASE_RESTRICTIONS + TOTAL_RESTRICTIONS + UserManager.DISALLOW_DEBUGGING_FEATURES
 
     fun prefs(context: Context): SharedPreferences =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -146,6 +150,19 @@ object KidLock {
      */
     fun adbControl(context: Context) = prefs(context).getBoolean(KEY_ADB_CONTROL, false)
 
+    /**
+     * While paused, KidLock enforces nothing: every restriction is lifted, any running session ends,
+     * and it stops being the home screen. It stays Device Owner and keeps every setting, so resuming
+     * restores exactly what was there before.
+     */
+    fun isPaused(context: Context) = prefs(context).getBoolean(KEY_PAUSED, false)
+
+    @Synchronized
+    fun setPaused(context: Context, paused: Boolean) {
+        prefs(context).edit().putBoolean(KEY_PAUSED, paused).commit()
+        applyPolicies(context)
+    }
+
     /** Every app with a home-screen icon, except KidLock itself, sorted by name. */
     fun launchableApps(context: Context): List<AllowedApp> = launcherApps(context) { true }
 
@@ -167,6 +184,14 @@ object KidLock {
         val dpm = dpm(context)
         val admin = admin(context)
         val prefs = prefs(context)
+
+        if (isPaused(context)) {
+            ALL_RESTRICTIONS.forEach { dpm.clearUserRestriction(admin, it) }
+            // An empty allowlist also makes Android end a running session.
+            dpm.setLockTaskPackages(admin, emptyArray())
+            setHomeScreen(context, false)
+            return
+        }
 
         BASE_RESTRICTIONS.forEach { dpm.addUserRestriction(admin, it) }
         val total = mode(context) == Mode.TOTAL
@@ -260,12 +285,11 @@ object KidLock {
     fun releaseDeviceOwner(context: Context) {
         val dpm = dpm(context)
         val admin = admin(context)
-        (BASE_RESTRICTIONS + TOTAL_RESTRICTIONS + UserManager.DISALLOW_DEBUGGING_FEATURES).forEach {
-            dpm.clearUserRestriction(admin, it)
-        }
+        ALL_RESTRICTIONS.forEach { dpm.clearUserRestriction(admin, it) }
         dpm.setLockTaskPackages(admin, emptyArray())
         setHomeScreen(context, false)
-        prefs(context).edit().remove(KEY_HOME_SCREEN).apply()
+        // A new setup must not start paused.
+        prefs(context).edit().remove(KEY_HOME_SCREEN).remove(KEY_PAUSED).apply()
         dpm.clearDeviceOwnerApp(context.packageName)
     }
 

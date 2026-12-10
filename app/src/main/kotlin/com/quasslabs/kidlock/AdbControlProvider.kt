@@ -46,6 +46,15 @@ class AdbControlProvider : ContentProvider() {
         AdbControl.Command.DISALLOW -> disallow(context, arg)
         AdbControl.Command.SET_ADB_CONTROL -> setAdbControl(context, arg)
         AdbControl.Command.SET_BLOCK_DEBUGGING -> setBlockDebugging(context, arg)
+        AdbControl.Command.SET_PAUSED -> setPaused(context, arg)
+    }
+
+    private fun setPaused(context: Context, arg: String?): String {
+        val on = AdbControl.parseSwitch(arg) ?: return "error: use on or off"
+        // Same rule as the button: without a PIN, anyone could resume or change settings while paused.
+        if (on && !KidLock.hasPin(context)) return "error: set a PIN first"
+        KidLock.setPaused(context, on)
+        return if (on) "KidLock paused; nothing is enforced until it is resumed" else "KidLock resumed"
     }
 
     private fun allow(context: Context, arg: String?): String {
@@ -89,13 +98,15 @@ class AdbControlProvider : ContentProvider() {
     }
 
     private fun blocksDebugging(context: Context) =
-        KidLock.prefs(context).getBoolean(KidLock.KEY_BLOCK_DEBUGGING, true) && !KidLock.adbControl(context)
+        KidLock.prefs(context).getBoolean(KidLock.KEY_BLOCK_DEBUGGING, true) && !KidLock.adbControl(context) &&
+            !KidLock.isPaused(context)
 
     private fun status(context: Context): String {
         val prefs = KidLock.prefs(context)
         return listOf(
             "device_owner=${KidLock.isDeviceOwner(context)}",
             "pin_set=${KidLock.hasPin(context)}",
+            "paused=${KidLock.isPaused(context)}",
             "mode=${KidLock.mode(context).name.lowercase()}",
             "adb_control=${KidLock.adbControl(context)}",
             "block_debugging=${prefs.getBoolean(KidLock.KEY_BLOCK_DEBUGGING, true)}",

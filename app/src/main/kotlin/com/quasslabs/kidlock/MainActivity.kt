@@ -30,6 +30,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var settingsSection: View
     private lateinit var appGrid: ExpandedGridView
     private lateinit var noAppsText: TextView
+    private lateinit var pausedText: TextView
+    private lateinit var pauseButton: Button
     private var launcherAdapter: AppGridAdapter? = null
     private lateinit var appChecks: LinearLayout
     private lateinit var modeTotal: RadioButton
@@ -97,6 +99,9 @@ class MainActivity : AppCompatActivity() {
         }
         findViewById<Button>(R.id.applyButton).setOnClickListener { apply() }
         findViewById<Button>(R.id.openAppButton).setOnClickListener { pickAppToOpen() }
+        pausedText = findViewById(R.id.pausedText)
+        pauseButton = findViewById(R.id.pauseButton)
+        pauseButton.setOnClickListener { togglePause() }
 
         // As the home screen, Back has nowhere to go; in parent settings it closes them.
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
@@ -149,11 +154,17 @@ class MainActivity : AppCompatActivity() {
         launcherAdapter = adapter
         appGrid.adapter = adapter
         noAppsText.visibility = if (adapter.count == 0) View.VISIBLE else View.GONE
+        pausedText.visibility = if (KidLock.isPaused(this)) View.VISIBLE else View.GONE
         adapter.filter(launcherSearch.text.toString())
     }
 
     private fun renderSettings() {
         val prefs = KidLock.prefs(this)
+        pauseButton.text = if (KidLock.isPaused(this)) {
+            "Resume KidLock"
+        } else {
+            "Pause KidLock (the device works normally until you resume)"
+        }
         when (KidLock.mode(this)) {
             Mode.TOTAL -> modeTotal.isChecked = true
             Mode.LIGHT -> modeLight.isChecked = true
@@ -241,7 +252,7 @@ class MainActivity : AppCompatActivity() {
         pinField.text.clear()
         pinConfirmField.text.clear()
         settingsUnlocked = false
-        toast("Applied")
+        toast(if (KidLock.isPaused(this)) "Saved. Takes effect when you resume KidLock." else "Applied")
         render()
     }
 
@@ -262,6 +273,21 @@ class MainActivity : AppCompatActivity() {
             }
             .setNegativeButton("Cancel", null)
             .show()
+    }
+
+    /**
+     * Pausing takes effect at once, without Apply, and keeps every setting for when KidLock resumes.
+     * Settings are already behind the PIN, so no second prompt is needed. A PIN must exist first,
+     * or anyone could resume or change settings while it is paused.
+     */
+    private fun togglePause() {
+        if (!KidLock.hasPin(this)) return toast("Set a PIN first")
+        val pause = !KidLock.isPaused(this)
+        KidLock.setPaused(this, pause)
+        settingsUnlocked = false
+        // Resume cannot close apps opened while paused, so the parent has to.
+        toast(if (pause) "KidLock paused" else "KidLock resumed. Close any apps opened while it was paused.")
+        render()
     }
 
     private fun confirmRemoveOwner() {

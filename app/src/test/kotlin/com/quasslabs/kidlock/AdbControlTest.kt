@@ -80,5 +80,7 @@ class AdbControlTest {
         assertNull(AdbControl.Command.from(null))
         assertFalse(AdbControl.Command.STATUS.needsArg)
         assertTrue(AdbControl.Command.DISALLOW.needsArg)
+        assertEquals(AdbControl.Command.SET_PAUSED, AdbControl.Command.from("set-paused"))
+        assertTrue(AdbControl.Command.SET_PAUSED.needsArg)
     }
 }

@@ -168,11 +168,20 @@ $KL --method allow --arg com.example.app      # the app must be installed and ha
 $KL --method disallow --arg com.example.app
 $KL --method set-adb-control --arg on         # or off
 $KL --method set-block-debugging --arg off    # or on; not enforced while ADB control is on
+$KL --method set-paused --arg on              # or off; see Pause below
 ```
 
 The reply is a `Bundle[{result=...}]` line. A refused call shows a `SecurityException`.
 
 **The trade-off:** while ADB control is on, USB debugging is never blocked. Anyone with a computer and a USB cable who can get past the "Allow USB debugging?" prompt on the device can change the allowed apps, end a session, and run any other adb command. The PIN still guards the screens on the device itself.
+
+### Pause
+
+**Pause KidLock** in Parent settings turns KidLock off without removing it, for example to test other apps on the device. While it is paused, every restriction is lifted, a running session ends, KidLock stops being the home screen, and tapping an app in KidLock opens it without a lock. KidLock stays Device Owner and keeps every setting, so **Resume KidLock** puts everything back as it was. Pausing needs a PIN to be set first.
+
+From a computer with ADB control on, run `set-paused --arg on` or `--arg off`. `status` shows `paused=true` while it is paused.
+
+While KidLock is paused, nothing protects the device: anyone holding it can factory reset it, add users, or change any setting. Resume cannot close apps that were opened while paused, so close them (and clear Recents) before handing the device back. Apply still saves settings while paused; they take effect on Resume.
 
 ## Daily use
 

@@ -60,6 +60,15 @@
                 android:textSize="24sp"
                 android:textStyle="bold" />
 
+            <TextView
+                android:id="@+id/pausedText"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="KidLock is paused. The device works normally and apps open without a lock until a parent resumes KidLock in Parent settings."
+                android:textStyle="bold"
+                android:visibility="gone" />
+
             <EditText
                 android:id="@+id/launcherSearch"
                 android:layout_width="match_parent"
@@ -114,6 +123,13 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="12dp"
                 android:text="Open an app (Play Store, Settings, anything)" />
+
+            <Button
+                android:id="@+id/pauseButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="Pause KidLock" />
 
             <TextView
                 android:layout_width="match_parent"
