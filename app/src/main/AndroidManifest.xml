@@ -75,5 +75,14 @@
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
             </intent-filter>
         </receiver>
+
+        <!--
+            ADB control channel. Exported so the adb shell can reach it; the provider itself refuses
+            every caller except the adb shell and root, and only while ADB control is on.
+        -->
+        <provider
+            android:name=".AdbControlProvider"
+            android:authorities="com.quasslabs.kidlock.adb"
+            android:exported="true" />
     </application>
 </manifest>

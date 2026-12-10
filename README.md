@@ -70,6 +70,7 @@ This is the right choice if all you want is "stay in this one app for a while."
 ### Fine-tuning
 
 - **USB debugging:** **Block developer options** in Parent settings is on by default in both modes. Turn it off to install updates, and back on afterwards: while it is off, anyone with a computer and a USB cable can end a session without the PIN.
+- **ADB control:** off by default. When on, a computer connected over ADB can change the allowed apps and these settings without the parent screen (see [ADB control](#adb-control)), and USB debugging stays allowed whatever **Block developer options** says. Use it on a device you also use for testing, or one you manage from a computer.
 - **Fewer protections:** the anti-tamper set lives in `BASE_RESTRICTIONS` in `KidLockApp.kt`. Removing entries is possible, but without the factory reset block the child can wipe the phone and remove KidLock entirely.
 
 ## Why not airplane mode?
@@ -146,6 +147,32 @@ To install an update later:
 4. Turn **Block developer options** back on and tap **Apply**.
 
 Android only accepts an update signed with the same key as the installed build. A phone set up from a debug APK can only be updated by a debug build from the same computer; to move it to the release key, remove Device Owner, uninstall, and set it up again from the release APK.
+
+### ADB control
+
+ADB control lets a computer manage KidLock over USB or wireless debugging: install apps with `adb install`, then allow them, without opening Parent settings on the device. It is a per-device setting, and parents can change it at any time.
+
+- **Set it per device at setup.** Before the first PIN is set, the adb shell can run any command below. To keep ADB control on for this device, run `set-adb-control on` before you tap **Apply** for the first time.
+- **Parents change it later** with the **Allow a computer to manage KidLock over ADB** switch in Parent settings.
+- **While it is on,** USB debugging is never blocked, so ADB stays connected after **Apply**.
+- **While it is off and a PIN is set,** every command is refused. Turning it off from the computer is allowed, and takes effect straight away.
+- **Only processes running as the adb shell (or root) can use it.** Ordinary apps on the device are refused even when it is on. Apps such as Shizuku or LADB, which run commands through wireless debugging, count as the adb shell; installing one needs Parent settings or the Play Store.
+- **Commands can run while Parent settings is open.** Apply keeps them: it only overwrites the switches and app ticks the parent changed on that screen.
+
+Commands (each one is applied immediately):
+
+```bash
+KL="adb shell content call --uri content://com.quasslabs.kidlock.adb"
+$KL --method status
+$KL --method allow --arg com.example.app      # the app must be installed and have a home-screen icon
+$KL --method disallow --arg com.example.app
+$KL --method set-adb-control --arg on         # or off
+$KL --method set-block-debugging --arg off    # or on; not enforced while ADB control is on
+```
+
+The reply is a `Bundle[{result=...}]` line. A refused call shows a `SecurityException`.
+
+**The trade-off:** while ADB control is on, USB debugging is never blocked. Anyone with a computer and a USB cable who can get past the "Allow USB debugging?" prompt on the device can change the allowed apps, end a session, and run any other adb command. The PIN still guards the screens on the device itself.
 
 ## Daily use
 

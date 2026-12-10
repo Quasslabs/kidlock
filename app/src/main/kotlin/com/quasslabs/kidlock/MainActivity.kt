@@ -35,6 +35,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var modeTotal: RadioButton
     private lateinit var modeLight: RadioButton
     private lateinit var debugSwitch: SwitchCompat
+    private lateinit var adbSwitch: SwitchCompat
     private lateinit var homeSwitch: SwitchCompat
     private lateinit var powerSwitch: SwitchCompat
     private lateinit var levelLittle: RadioButton
@@ -47,6 +48,12 @@ class MainActivity : AppCompatActivity() {
 
     private val checkBoxes = mutableMapOf<String, CheckBox>()
     private var settingsUnlocked = false
+
+    // What Parent settings showed when it was opened, so Apply can tell the parent's edits apart
+    // from changes a computer made over ADB in the meantime.
+    private var shownBlockDebugging = true
+    private var shownAdbControl = false
+    private var shownAllowed: Set<String> = emptySet()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -64,6 +71,9 @@ class MainActivity : AppCompatActivity() {
         modeTotal = findViewById(R.id.modeTotal)
         modeLight = findViewById(R.id.modeLight)
         debugSwitch = findViewById(R.id.debugSwitch)
+        adbSwitch = findViewById(R.id.adbSwitch)
+        // While ADB control is on, the debugging block is not enforced, so its switch is greyed out.
+        adbSwitch.setOnCheckedChangeListener { _, checked -> debugSwitch.isEnabled = !checked }
         homeSwitch = findViewById(R.id.homeSwitch)
         powerSwitch = findViewById(R.id.powerSwitch)
         levelLittle = findViewById(R.id.levelLittle)
@@ -148,7 +158,11 @@ class MainActivity : AppCompatActivity() {
             Mode.TOTAL -> modeTotal.isChecked = true
             Mode.LIGHT -> modeLight.isChecked = true
         }
-        debugSwitch.isChecked = prefs.getBoolean(KidLock.KEY_BLOCK_DEBUGGING, true)
+        shownBlockDebugging = prefs.getBoolean(KidLock.KEY_BLOCK_DEBUGGING, true)
+        shownAdbControl = KidLock.adbControl(this)
+        debugSwitch.isChecked = shownBlockDebugging
+        adbSwitch.isChecked = shownAdbControl
+        debugSwitch.isEnabled = !shownAdbControl
         homeSwitch.isChecked = KidLock.isHomeScreen(this)
         powerSwitch.isChecked = prefs.getBoolean(KidLock.KEY_POWER_EXIT, true)
         when (KidLock.kidLevel(this)) {
@@ -169,6 +183,7 @@ class MainActivity : AppCompatActivity() {
             checkBoxes[app.packageName] = box
             appChecks.addView(box)
         }
+        shownAllowed = allowed intersect checkBoxes.keys
         filter(checkBoxes, appSearch.text.toString())
     }
 
@@ -203,13 +218,25 @@ class MainActivity : AppCompatActivity() {
             else -> KidLevel.LITTLE
         })
         val selected = checkBoxes.filterValues { it.isChecked }.keys
-        KidLock.prefs(this).edit()
-            .putBoolean(KidLock.KEY_BLOCK_DEBUGGING, debugSwitch.isChecked)
-            .putBoolean(KidLock.KEY_HOME_SCREEN, homeSwitch.isChecked)
-            .putBoolean(KidLock.KEY_POWER_EXIT, powerSwitch.isChecked)
-            .putStringSet(KidLock.KEY_PACKAGES, selected)
-            .apply()
-        KidLock.applyPolicies(this)
+        // A computer may have changed these over ADB while this screen was open, so only what the
+        // parent changed here overwrites what is stored (see SettingsMerge).
+        synchronized(KidLock) {
+            val prefs = KidLock.prefs(this)
+            // As before, Apply drops entries for apps that are gone or have no home-screen icon.
+            val installed = KidLock.launchableApps(this).map { it.packageName }.toSet()
+            prefs.edit()
+                .putBoolean(KidLock.KEY_BLOCK_DEBUGGING, SettingsMerge.switch(
+                    shownBlockDebugging, debugSwitch.isChecked, prefs.getBoolean(KidLock.KEY_BLOCK_DEBUGGING, true)))
+                .putBoolean(KidLock.KEY_ADB_CONTROL, SettingsMerge.switch(
+                    shownAdbControl, adbSwitch.isChecked, KidLock.adbControl(this)))
+                .putBoolean(KidLock.KEY_HOME_SCREEN, homeSwitch.isChecked)
+                .putBoolean(KidLock.KEY_POWER_EXIT, powerSwitch.isChecked)
+                .putStringSet(KidLock.KEY_PACKAGES, HashSet(SettingsMerge.allowed(
+                    shownAllowed, selected, KidLock.allowedPackages(this)
+                ).filter { it in installed }))
+                .commit()
+            KidLock.applyPolicies(this)
+        }
 
         pinField.text.clear()
         pinConfirmField.text.clear()
