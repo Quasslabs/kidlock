@@ -27,7 +27,6 @@ import java.security.SecureRandom
 class KidLockApp : Application() {
     override fun onCreate() {
         super.onCreate()
-        ParentUnlock.setLockScreenWarning(this, null)
         // During a session, turning the screen off and on brings up the session screen (Back to app /
         // Done), so there is always a way to the PIN even when the app ignores Back. A Device Owner
         // is exempt from Android's background activity start limits, so this works from a receiver.

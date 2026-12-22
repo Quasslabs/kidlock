@@ -203,7 +203,7 @@ While KidLock is paused, nothing protects the device: anyone holding it can fact
 Typing a PIN in front of a child gives it away sooner or later. With **The device's own unlock works instead of the KidLock PIN** on, Parent unlock, Hold for Done, and Parent settings accept a face or fingerprint saved on the device, with **Use PIN** as the fallback. It needs a screen lock and Android 9 or later, and is off by default.
 
 - On devices that share the check with apps, KidLock asks for the face or fingerprint directly.
-- Many tablets keep face unlock to the lock screen. On those, KidLock asks the parent to press the power button twice and open the lock screen, within a minute, and takes that as the answer. The screen lock PIN counts too. While KidLock is waiting, the lock screen says "KidLock: unlocking now approves ...". Read it before unlocking a device a child hands you.
+- Many tablets keep face unlock to the lock screen. On those, KidLock asks the parent to press the power button twice and open the lock screen, within a minute, and takes that as the answer. The screen lock PIN counts too. KidLock then asks "Approve?" for ten seconds. Tap **No** if a child handed you the device and you did not mean to give parent access.
 
 Android only tells KidLock that the unlock worked, never who did it. So before turning it on:
 
