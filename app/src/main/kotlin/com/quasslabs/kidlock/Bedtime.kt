@@ -20,10 +20,11 @@ object Bedtime {
     const val KEY_SCHOOL_END = "curfew_school_end"
     const val KEY_WEEKEND_START = "curfew_weekend_start"
     const val KEY_WEEKEND_END = "curfew_weekend_end"
-    private const val KEY_EXTRA_UNTIL = "curfew_extra_until"
+    const val KEY_EXTRA_UNTIL = "curfew_extra_until"
 
     /** Time for a running game to pause and save before its task is closed. */
     private const val CLOSE_APPS_DELAY_MS = 2000L
+    private const val BACKUP_WINDOW_MS = 10 * 60_000L
     private val handler = Handler(Looper.getMainLooper())
 
     fun schedule(context: Context): Curfew.Schedule {
@@ -66,8 +67,11 @@ object Bedtime {
         val app = context.applicationContext
         val now = System.currentTimeMillis()
         val state = state(app, now)
-        setAlarm(app, state?.let { Curfew.nextCheck(now, it) })
+        setAlarms(app, state?.let { Curfew.nextCheck(now, it) }, state?.let { Curfew.nextChange(it) })
         if (state is Curfew.State.Locked) {
+            // Everything except closing the running app takes effect before the bedtime screen opens, so
+            // the screen can always lock itself, even right after Resume or the first Apply.
+            KidLock.applyPolicies(app, keepRunningApps = true)
             BedtimeActivity.show(app)
             handler.postDelayed({ KidLock.applyPolicies(app) }, CLOSE_APPS_DELAY_MS)
         } else {
@@ -90,20 +94,27 @@ object Bedtime {
 
     fun timeText(context: Context, millis: Long): String = DateFormat.getTimeFormat(context).format(Date(millis))
 
-    private fun setAlarm(context: Context, at: Long?) {
+    /**
+     * An exact alarm for the next check, plus an ordinary one for the next change as a backup. Android 12
+     * lets anyone in Settings take exact alarms away, which cancels them; the backup still arrives, at
+     * most about ten minutes late.
+     */
+    private fun setAlarms(context: Context, nextCheck: Long?, nextChange: Long?) {
         val alarms = context.getSystemService(AlarmManager::class.java)
-        val intent = PendingIntent.getBroadcast(
-            context, 0, Intent(context, CurfewReceiver::class.java).setAction(CurfewReceiver.ACTION_CHECK),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
-        when {
-            at == null -> alarms.cancel(intent)
-            Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarms.canScheduleExactAlarms() ->
-                alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, intent)
-            // Exact alarms are not allowed on this device. A late curfew is better than none.
-            else -> alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, intent)
+        val exact = alarmIntent(context, 0)
+        val backup = alarmIntent(context, 1)
+        alarms.cancel(exact)
+        alarms.cancel(backup)
+        if (nextCheck != null && (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarms.canScheduleExactAlarms())) {
+            alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, nextCheck, exact)
         }
+        if (nextChange != null) alarms.setWindow(AlarmManager.RTC_WAKEUP, nextChange, BACKUP_WINDOW_MS, backup)
     }
+
+    private fun alarmIntent(context: Context, requestCode: Int): PendingIntent = PendingIntent.getBroadcast(
+        context, requestCode, Intent(context, CurfewReceiver::class.java).setAction(CurfewReceiver.ACTION_CHECK),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+    )
 }
 
 /** The curfew alarm. Not exported, so only KidLock's own alarm reaches it. */

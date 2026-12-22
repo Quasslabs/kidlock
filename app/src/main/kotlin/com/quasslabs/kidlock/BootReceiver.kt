@@ -11,10 +11,12 @@ import android.content.Intent
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         when (intent.action) {
-            Intent.ACTION_BOOT_COMPLETED,
+            Intent.ACTION_BOOT_COMPLETED -> Bedtime.refresh(context)
+            // Before the first PIN, setup is still going on. The clock sync that follows joining Wi-Fi
+            // must not lock the device down and cut off ADB before the parent has chosen anything.
             Intent.ACTION_MY_PACKAGE_REPLACED,
             Intent.ACTION_TIME_CHANGED,
-            Intent.ACTION_TIMEZONE_CHANGED -> Bedtime.refresh(context)
+            Intent.ACTION_TIMEZONE_CHANGED -> if (KidLock.hasPin(context)) Bedtime.refresh(context)
         }
     }
 }

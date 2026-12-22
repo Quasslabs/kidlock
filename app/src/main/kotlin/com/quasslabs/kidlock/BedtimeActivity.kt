@@ -2,6 +2,7 @@ package com.quasslabs.kidlock
 
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -26,6 +27,8 @@ class BedtimeActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_bedtime)
+        // Floating windows from other apps must not stay usable on top of the bedtime screen.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) window.setHideOverlayWindows(true)
         current = WeakReference(this)
         findViewById<Button>(R.id.parentButton).setOnClickListener {
             ParentUnlock.prompt(this, "Parent unlock") { pickExtraTime() }
@@ -45,7 +48,10 @@ class BedtimeActivity : AppCompatActivity() {
             return
         }
         findViewById<TextView>(R.id.untilText).text = "Apps open again at ${Bedtime.timeText(this, state.until)}."
-        if (!KidLock.inSession(this) && KidLock.dpm(this).isLockTaskPermitted(packageName)) startLockTask()
+        if (!KidLock.inSession(this) && KidLock.dpm(this).isLockTaskPermitted(packageName)) {
+            KidLock.sessionCount++
+            startLockTask()
+        }
     }
 
     /** A parent who walks away from the choice must not leave it open for a child. */

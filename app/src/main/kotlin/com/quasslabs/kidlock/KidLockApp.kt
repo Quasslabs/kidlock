@@ -183,9 +183,13 @@ object KidLock {
             .sortedBy { it.label.lowercase() }
     }
 
-    /** Synchronized so a stale allowlist from one thread cannot land after a newer one. */
+    /**
+     * Synchronized so a stale allowlist from one thread cannot land after a newer one.
+     * With [keepRunningApps], a curfew that is just starting leaves the current allowlist in place, so
+     * the running app is not closed yet. It never adds an app back once curfew has removed it.
+     */
     @Synchronized
-    fun applyPolicies(context: Context) {
+    fun applyPolicies(context: Context, keepRunningApps: Boolean = false) {
         if (!isDeviceOwner(context)) return
         val dpm = dpm(context)
         val admin = admin(context)
@@ -207,7 +211,11 @@ object KidLock {
 
         // KidLock itself must be allowlisted so LockActivity can be the root of the locked task.
         // During curfew nothing else is, which also makes Android close any allowed app still running.
-        val allowed = if (Bedtime.isLocked(context)) emptySet() else allowedPackages(context)
+        val allowed = when {
+            !Bedtime.isLocked(context) -> allowedPackages(context)
+            keepRunningApps -> dpm.getLockTaskPackages(admin).toSet()
+            else -> emptySet()
+        }
         val packages = allowed + context.packageName
         dpm.setLockTaskPackages(admin, packages.toTypedArray())
 
@@ -221,7 +229,7 @@ object KidLock {
             // Without the keyguard feature, Android skips the device's screen lock during a session.
             dpm.setLockTaskFeatures(
                 admin,
-                if (prefs.getBoolean(KEY_SCREEN_LOCK, false)) {
+                if (prefs.getBoolean(KEY_SCREEN_LOCK, false) || ParentUnlock.isEnabled(context)) {
                     DevicePolicyManager.LOCK_TASK_FEATURE_KEYGUARD
                 } else {
                     DevicePolicyManager.LOCK_TASK_FEATURE_NONE
@@ -253,7 +261,8 @@ object KidLock {
         val app = context.applicationContext
         val session = sessionCount
         mainHandler.postDelayed({
-            if (session == sessionCount && inSession(app)) forceEndSession(app)
+            // Curfew may have started since Done was pressed, and its lock has to stay.
+            if (session == sessionCount && inSession(app) && !Bedtime.isLocked(app)) forceEndSession(app)
         }, 1000)
     }
 

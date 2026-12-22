@@ -11,7 +11,7 @@ It can also set a [curfew](#curfew), and accept a parent's [face or fingerprint]
 
 Kotlin, standard Views, `androidx.appcompat` only. No network code, no analytics. minSdk 26, targetSdk 34.
 
-**Privacy:** KidLock has no network code; nothing leaves the phone. It does not request the internet permission, collects no data, and keeps its settings and the salted PIN hash in the app's private storage on the device. The optional face or fingerprint unlock is Android's own check: KidLock asks Android "did an enrolled face or fingerprint match?" and gets a yes or no. It never sees a face, a fingerprint, or the camera.
+**Privacy:** KidLock has no network code; nothing leaves the phone. It does not request the internet permission, collects no data, and keeps its settings and the salted PIN hash in the app's private storage on the device. The optional face or fingerprint unlock is Android's own check: KidLock asks Android whether the unlock worked and gets a yes or no. It never sees a face, a fingerprint, or the camera.
 
 ## Two modes
 
@@ -190,25 +190,29 @@ While KidLock is paused, nothing protects the device: anyone holding it can fact
 **Curfew** in Parent settings sets hours when no app opens, with one pair of times for school nights (Sunday to Thursday) and one for weekend nights (Friday and Saturday). It is off by default. Set both times the same to skip curfew on those nights.
 
 - Five minutes before it starts, a short "Bedtime in 5 minutes" message shows over whatever is open.
-- When it starts, the running app closes and a bedtime screen covers the device. Home, Recents, Back, and turning the screen off do nothing, and it comes back after a reboot.
-- **Parent unlock** on that screen asks for a parent, then offers 15 minutes, 30 minutes, 1 hour, or the rest of the night. The device locks again when the extra time runs out.
-- The device's own screen lock does not get past curfew, so a child who knows that PIN is still locked out.
-- Curfew works offline. It uses the device's clock, which KidLock stops anyone from changing in Settings.
+- When it starts, a bedtime screen covers the device and the app in the current session closes. An app opened outside a session is covered but keeps running, so its sound can carry on. Home, Recents, Back, and turning the screen off do nothing, and it comes back after a reboot.
+- **Parent unlock** on that screen asks for a parent, then offers 15 minutes, 30 minutes, 1 hour, or the rest of the night. The device locks again when the extra time runs out. To take extra time back early, change the curfew hours, or switch curfew off, tap Apply, and switch it on again.
+- The device's own screen lock does not get past curfew, so a child who knows that PIN is still locked out (unless [the device's own unlock](#parent-face-or-fingerprint) is allowed to stand in for the KidLock PIN).
+- Curfew works offline. It uses the device's clock, which KidLock stops anyone from changing in Settings. A battery that drains completely can reset the clock on some devices, so check the time after that.
+- There is no dialer on the bedtime screen. On a device that needs to make emergency calls, set a screen lock and turn on **Ask for the screen lock during a session**, so Android's own lock screen, with its emergency button, is one press of the power button away.
 - Closing an app loses whatever it had not saved. KidLock moves it to the background two seconds before closing it, which is when most games save.
 - Nothing is enforced while KidLock is paused, and that includes curfew.
 
 ### Parent face or fingerprint
 
-Typing a PIN in front of a child gives it away sooner or later. With **A face or fingerprint saved on this device works instead of the PIN** on, Parent unlock, Hold for Done, and Parent settings ask for a face or fingerprint first, with **Use PIN** as the fallback. It needs Android 11 or later and is off by default.
+Typing a PIN in front of a child gives it away sooner or later. With **The device's own unlock works instead of the KidLock PIN** on, Parent unlock, Hold for Done, and Parent settings accept a face or fingerprint saved on the device, with **Use PIN** as the fallback. It needs a screen lock and Android 9 or later, and is off by default.
 
-Android only tells KidLock that an enrolled face or fingerprint matched, never whose it was. So before turning it on:
+- On devices that share the check with apps, KidLock asks for the face or fingerprint directly.
+- Many tablets keep face unlock to the lock screen. On those, KidLock asks the parent to press the power button twice and open the lock screen, within a minute, and takes that as the answer. The screen lock PIN counts too.
+
+Android only tells KidLock that the unlock worked, never who did it. So before turning it on:
 
 - Enroll only the parents, in the device's own Settings. How many faces it can hold depends on the device; many hold one.
-- Keep the device's screen lock PIN from the children. Anyone who knows it can enroll their own face.
+- Keep the device's screen lock PIN from the children. Anyone who knows it can enroll their own face, and with this switch on it can stand in for the KidLock PIN.
 
-Some devices use face unlock for the lock screen only and do not share it with apps. The switch is greyed out on those, and the PIN is used. Face unlock that relies on an ordinary camera can also be fooled by a photo or a close relative.
+Face unlock that relies on an ordinary camera can also be fooled by a photo or a close relative, and a sleeping parent's face or finger may work too.
 
-**Ask for the screen lock during a session** makes the child bring the device to a parent every time the screen has been off. Without it, Android skips the screen lock while an app is pinned.
+**Ask for the screen lock during a session** (Android 9 or later) makes the child bring the device to a parent every time the screen has been off. Without it, Android skips the screen lock while an app is pinned. Turning on the device's own unlock above includes it.
 
 ## Daily use
 
@@ -233,7 +237,7 @@ Some devices use face unlock for the lock screen only and do not share it with a
 | `LockActivity` | Root of every locked session. Declared `lockTaskMode="if_whitelisted"` and `singleInstance`, so it enters lock task mode on launch, then starts the chosen app on top of itself. |
 | `Curfew.kt`, `Bedtime.kt` | The curfew: hours and extra time as plain, unit-tested math, and the alarm that switches the device in and out of it. |
 | `BedtimeActivity` | The bedtime screen. A locked task of its own; while curfew is on, KidLock is the only app in the lock task allowlist. |
-| `ParentUnlock.kt` | Asks for a face or fingerprint when that is on, otherwise the PIN. |
+| `ParentUnlock.kt` | Asks for the device's own unlock when that is on, otherwise the PIN. |
 | `BootReceiver` | Re-applies the saved policy and the curfew after a reboot, an update, or a clock change. |
 
 Policy calls:
@@ -254,7 +258,7 @@ Policy calls:
 - **No floating overlay.** The Done button lives on the KidLock lock screen behind the pinned app, reached with Back or the power button, instead of floating over it. A floating button would need the "Display over other apps" permission plus a foreground service, which Device Owner cannot grant automatically.
 - **The power-button return needs KidLock running.** Android only delivers the screen-on signal to an app whose process is alive. If the phone runs very low on memory during a session and closes KidLock in the background, turning the screen off and on goes straight back to the app until the next session; Back still reaches the session screen in apps that honor it.
 - **Hold buttons are touch only.** Hold for Done and the Big kid Switch app button need a press held on the screen. Screen readers such as TalkBack cannot activate them.
-- **Curfew after a reboot starts once the device is unlocked.** If the device has a screen lock, KidLock cannot run until someone opens it. The bedtime screen then appears within a few seconds.
+- **Curfew after a reboot starts once the device is unlocked.** If the device has a screen lock, KidLock cannot run until someone opens it. The bedtime screen appears once Android tells KidLock that startup is finished, which took under five seconds on an emulator and can take longer on a slow tablet. Turn on **KidLock is the home screen** to close that gap: the device then opens on the bedtime screen instead of a normal launcher.
 - **Google Play and exact alarms.** Curfew uses `USE_EXACT_ALARM`, which Google Play only accepts from alarm and calendar apps. That does not matter when you install KidLock yourself.
 - **Choose allowed apps carefully.** Any app with a home-screen icon can be allowed. Skip Play Store, Chrome, and Settings: from inside them a child can open almost anything else, and the session would no longer mean much.
 

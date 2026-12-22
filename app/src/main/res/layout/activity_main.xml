@@ -304,13 +304,13 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
-                android:text="A face or fingerprint saved on this device works instead of the PIN. Turn on only if nobody but the parents is saved here, and only the parents know the screen lock PIN: Android cannot tell KidLock whose face it was." />
+                android:text="The device\'s own unlock (a saved face or fingerprint, or its screen lock PIN) works instead of the KidLock PIN. Turn on only if nobody but the parents is saved here or knows the screen lock PIN: Android cannot tell KidLock who it was. Also asks for the screen lock during a session." />
 
             <TextView
                 android:id="@+id/biometricUnavailable"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="Not available: no face or fingerprint is saved, or this device does not share it with apps. The PIN is used."
+                android:text="Not available until a screen lock is set in Settings. The KidLock PIN is used."
                 android:visibility="gone" />
 
             <androidx.appcompat.widget.SwitchCompat

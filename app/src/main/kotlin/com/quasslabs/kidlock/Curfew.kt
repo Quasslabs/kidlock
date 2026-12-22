@@ -55,10 +55,16 @@ object Curfew {
         return State.Open(next)
     }
 
-    /** When to look at the clock again: the five-minute warning, then the next change. */
-    fun nextCheck(now: Long, state: State): Long? = when (state) {
+    /** When curfew next goes on or off. */
+    fun nextChange(state: State): Long? = when (state) {
         is State.Locked -> state.until
-        is State.Open -> state.next?.let { if (it - WARNING_MS > now) it - WARNING_MS else it }
+        is State.Open -> state.next
+    }
+
+    /** When to look at the clock again: the five-minute warning, then the next change. */
+    fun nextCheck(now: Long, state: State): Long? {
+        val change = nextChange(state) ?: return null
+        return if (state is State.Open && change - WARNING_MS > now) change - WARNING_MS else change
     }
 
     private const val NOON = 12 * 60

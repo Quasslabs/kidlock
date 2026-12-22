@@ -79,11 +79,38 @@ class CurfewTest {
         assertEquals(State.Locked(ms("2027-11-07T07:00")), state("2027-11-06T22:00"))
     }
 
+    @Test fun curfewStartingInTheSkippedHourStartsRightAfterIt() {
+        // 02:30 does not exist on 2027-03-14; the clock goes from 02:00 to 03:00.
+        val gap = Schedule(Hours(20 * 60, 6 * 60), Hours(2 * 60 + 30, 7 * 60))
+        assertEquals(State.Open(ms("2027-03-14T03:30")), state("2027-03-14T01:59", s = gap))
+        assertEquals(State.Locked(ms("2027-03-14T07:00")), state("2027-03-14T03:30", s = gap))
+    }
+
+    @Test fun extraTimeReachingPastTheEndDoesNotDelayTheNextCurfew() {
+        assertEquals(State.Open(ms("2026-12-22T20:00")), state("2026-12-22T06:15", extra = "2026-12-22T07:15"))
+        assertEquals(State.Locked(ms("2026-12-23T06:30")), state("2026-12-22T20:00", extra = "2026-12-22T07:15"))
+    }
+
+    @Test fun extraTimeReachingIntoTheNextCurfewHoldsItOff() {
+        // Nearly round-the-clock curfew, 13:00 to 12:00, so extra time crosses from one night to the next.
+        val long = Schedule(Hours(13 * 60, 12 * 60), Hours(13 * 60, 12 * 60))
+        assertEquals(State.Open(ms("2026-12-22T13:30")), state("2026-12-22T11:45", extra = "2026-12-22T13:30", s = long))
+        assertEquals(State.Locked(ms("2026-12-23T12:00")), state("2026-12-22T13:30", extra = "2026-12-22T13:30", s = long))
+    }
+
+    @Test fun overlappingNightsStayLockedUntilTheLaterEnd() {
+        // Friday night 23:00 to 22:00 on Saturday; Saturday night starts at 23:00, Thursday's ends at 23:30 Friday.
+        val s = Schedule(Hours(23 * 60 + 45, 23 * 60 + 30), Hours(23 * 60, 22 * 60))
+        assertEquals(State.Locked(ms("2026-12-26T22:00")), state("2026-12-25T23:10", s = s))
+    }
+
     @Test fun checksAtTheWarningThenAtTheChange() {
         val next = ms("2026-12-21T20:00")
         assertEquals(ms("2026-12-21T19:55"), Curfew.nextCheck(ms("2026-12-21T15:00"), State.Open(next)))
         assertEquals(next, Curfew.nextCheck(ms("2026-12-21T19:55"), State.Open(next)))
         assertEquals(next, Curfew.nextCheck(ms("2026-12-21T19:58"), State.Open(next)))
         assertEquals(next, Curfew.nextCheck(ms("2026-12-21T01:00"), State.Locked(next)))
+        assertEquals(next, Curfew.nextChange(State.Open(next)))
+        assertEquals(next, Curfew.nextChange(State.Locked(next)))
     }
 }

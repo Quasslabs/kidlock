@@ -1,7 +1,9 @@
 package com.quasslabs.kidlock
 
+import android.app.Dialog
 import android.app.TimePickerDialog
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import android.text.Editable
 import android.text.TextWatcher
@@ -56,6 +58,9 @@ class MainActivity : AppCompatActivity() {
 
     private val checkBoxes = mutableMapOf<String, CheckBox>()
     private var settingsUnlocked = false
+
+    /** The open "Open an app", time or "Remove Device Owner" dialog. Closes with Parent settings. */
+    private var parentDialog: Dialog? = null
 
     /** The curfew times on screen, in minutes after midnight, by preference key. Saved by Apply. */
     private val curfewTimes = mutableMapOf<String, Int>()
@@ -133,6 +138,8 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         if (Bedtime.isLocked(this)) {
             settingsUnlocked = false
+            launcherSection.visibility = View.GONE
+            settingsSection.visibility = View.GONE
             Bedtime.refresh(this)
             return
         }
@@ -151,6 +158,7 @@ class MainActivity : AppCompatActivity() {
     override fun onStop() {
         super.onStop()
         settingsUnlocked = false
+        parentDialog?.dismiss()
     }
 
     private fun render() {
@@ -207,6 +215,7 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.biometricUnavailable).visibility =
             if (ParentUnlock.isAvailable(this)) View.GONE else View.VISIBLE
         screenLockSwitch.isChecked = prefs.getBoolean(KidLock.KEY_SCREEN_LOCK, false)
+        screenLockSwitch.isEnabled = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
         when (KidLock.kidLevel(this)) {
             KidLevel.LITTLE -> levelLittle.isChecked = true
             KidLevel.BIG -> levelBig.isChecked = true
@@ -240,10 +249,10 @@ class MainActivity : AppCompatActivity() {
 
     private fun pickCurfewTime(key: String) {
         val current = curfewTimes.getValue(key)
-        TimePickerDialog(this, { _, hour, minute ->
+        parentDialog = TimePickerDialog(this, { _, hour, minute ->
             curfewTimes[key] = hour * 60 + minute
             renderCurfewTimes()
-        }, current / 60, current % 60, DateFormat.is24HourFormat(this)).show()
+        }, current / 60, current % 60, DateFormat.is24HourFormat(this)).apply { show() }
     }
 
     /** Hides every view whose label does not contain [query]. */
@@ -260,7 +269,11 @@ class MainActivity : AppCompatActivity() {
         override fun afterTextChanged(s: Editable?) = action(s.toString())
     })
 
+    /** True while a parent is in Parent settings, or during setup before the first PIN. */
+    private fun mayChangeSettings() = settingsUnlocked || !KidLock.hasPin(this)
+
     private fun apply() {
+        if (!mayChangeSettings()) return
         val pin = pinField.text.toString()
         val confirm = pinConfirmField.text.toString()
         when {
@@ -283,6 +296,7 @@ class MainActivity : AppCompatActivity() {
             val prefs = KidLock.prefs(this)
             // As before, Apply drops entries for apps that are gone or have no home-screen icon.
             val installed = KidLock.launchableApps(this).map { it.packageName }.toSet()
+            val curfewBefore = Bedtime.isEnabled(this) to Bedtime.schedule(this)
             prefs.edit()
                 .putBoolean(KidLock.KEY_BLOCK_DEBUGGING, SettingsMerge.switch(
                     shownBlockDebugging, debugSwitch.isChecked, prefs.getBoolean(KidLock.KEY_BLOCK_DEBUGGING, true)))
@@ -298,6 +312,10 @@ class MainActivity : AppCompatActivity() {
                     shownAllowed, selected, KidLock.allowedPackages(this)
                 ).filter { it in installed }))
                 .commit()
+            // New curfew settings start fresh, so a parent can also take back extra time given earlier.
+            if (curfewBefore != Bedtime.isEnabled(this) to Bedtime.schedule(this)) {
+                prefs.edit().remove(Bedtime.KEY_EXTRA_UNTIL).commit()
+            }
         }
         Bedtime.refresh(this) // applies the policies, and starts curfew at once if it is already that late
 
@@ -316,7 +334,7 @@ class MainActivity : AppCompatActivity() {
      */
     private fun pickAppToOpen() {
         val apps = KidLock.launchableApps(this)
-        AlertDialog.Builder(this)
+        parentDialog = AlertDialog.Builder(this)
             .setTitle("Open an app")
             .setItems(apps.map { it.label }.toTypedArray()) { _, which ->
                 packageManager.getLaunchIntentForPackage(apps[which].packageName)?.let {
@@ -334,6 +352,7 @@ class MainActivity : AppCompatActivity() {
      */
     private fun togglePause() {
         if (!KidLock.hasPin(this)) return toast("Set a PIN first")
+        if (!mayChangeSettings()) return
         val pause = !KidLock.isPaused(this)
         KidLock.setPaused(this, pause)
         settingsUnlocked = false
@@ -343,7 +362,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun confirmRemoveOwner() {
-        AlertDialog.Builder(this)
+        parentDialog = AlertDialog.Builder(this)
             .setTitle("Remove Device Owner?")
             .setMessage("This clears every restriction and app pinning. KidLock can then be uninstalled normally.")
             .setPositiveButton("Remove") { _, _ ->
