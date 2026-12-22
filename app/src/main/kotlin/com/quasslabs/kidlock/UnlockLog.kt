@@ -3,6 +3,7 @@ package com.quasslabs.kidlock
 import android.content.Context
 import android.os.Handler
 import android.os.HandlerThread
+import android.os.SystemClock
 import android.util.AtomicFile
 import android.util.Log
 import java.io.File
@@ -34,6 +35,9 @@ object UnlockLog {
     const val KEY_PHOTOS = "unlock_photos"
     const val KEEP_MS = 90L * 24 * 60 * 60_000
 
+    private const val CONFIRM_MS = 7L * 24 * 60 * 60_000
+    private const val KEY_WAITED = "log_expiry_waited"
+    private const val KEY_WAIT_LAST = "log_expiry_last_look"
     private const val TAG = "UnlockLog"
     private const val FOLDER = "unlocks"
     private const val LOG_FILE = "log.tsv"
@@ -48,6 +52,13 @@ object UnlockLog {
     /** Splits entries into those to keep and those older than 90 days. */
     fun expired(entries: List<UnlockEntry>, now: Long): Pair<List<UnlockEntry>, List<UnlockEntry>> =
         entries.partition { it.time < CLOCK_FLOOR_MS || now - it.time <= KEEP_MS }
+
+    /**
+     * Time the device has really run since entries first looked expired: [waited] so far, plus what passed
+     * since the last look. [lastElapsed] is larger than [elapsed] after a restart, which begins at zero.
+     */
+    fun waited(waited: Long, lastElapsed: Long, elapsed: Long): Long =
+        waited + if (elapsed >= lastElapsed) elapsed - lastElapsed else elapsed
 
     fun photosEnabled(context: Context) = KidLock.prefs(context).getBoolean(KEY_PHOTOS, false)
 
@@ -73,9 +84,13 @@ object UnlockLog {
         if (photo.isNotEmpty()) worker.post { UnlockCamera.capture(app, File(folder(app), photo), worker) }
     }
 
-    /** Removes entries and photos older than 90 days. Runs whether or not curfew is on. */
+    /**
+     * Removes entries and photos older than 90 days. Runs whether or not curfew is on, but not while
+     * paused, when anyone can change the clock.
+     */
     fun prune(context: Context) {
         val app = context.applicationContext
+        if (KidLock.isPaused(app)) return
         worker.post {
             try {
                 removeExpired(app, System.currentTimeMillis())
@@ -120,7 +135,24 @@ object UnlockLog {
     @Synchronized
     private fun removeExpired(context: Context, now: Long) {
         val (keep, old) = expired(read(context), now)
-        if (old.isEmpty()) return
+        val prefs = KidLock.prefs(context)
+        if (old.isEmpty()) {
+            if (prefs.contains(KEY_WAITED)) prefs.edit().remove(KEY_WAITED).remove(KEY_WAIT_LAST).apply()
+            return
+        }
+        // Setting the clock ahead makes every entry look old. Only a further week of running time, which
+        // nobody can set, removes them; by then a wrong clock has been noticed or corrected.
+        val elapsed = SystemClock.elapsedRealtime()
+        val waited = if (prefs.contains(KEY_WAITED)) {
+            waited(prefs.getLong(KEY_WAITED, 0), prefs.getLong(KEY_WAIT_LAST, 0), elapsed)
+        } else {
+            0
+        }
+        if (waited < CONFIRM_MS) {
+            prefs.edit().putLong(KEY_WAITED, waited).putLong(KEY_WAIT_LAST, elapsed).apply()
+            return
+        }
+        prefs.edit().remove(KEY_WAITED).remove(KEY_WAIT_LAST).apply()
         val file = file(context)
         val out = file.startWrite()
         try {

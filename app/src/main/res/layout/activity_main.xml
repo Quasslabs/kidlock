@@ -304,7 +304,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="16dp"
-                android:text="Take a front camera photo with every unlock and wrong PIN during curfew hours. Photos stay on this device for 90 days." />
+                android:text="Take a front camera photo with every unlock and wrong PIN during curfew hours. Photos stay on this device for at least 90 days." />
 
             <Button
                 android:id="@+id/unlockLogButton"

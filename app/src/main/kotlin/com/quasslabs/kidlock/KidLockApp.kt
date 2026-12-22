@@ -182,6 +182,7 @@ object KidLock {
     fun setPaused(context: Context, paused: Boolean) {
         prefs(context).edit().putBoolean(KEY_PAUSED, paused).commit()
         Bedtime.refresh(context) // also applies the policies
+        if (!paused) lockHomeIfOpen(context)
     }
 
     /** Every app with a home-screen icon, except KidLock itself, sorted by name. */
@@ -282,9 +283,7 @@ object KidLock {
             if (session == sessionCount && inSession(app) && !Bedtime.isLocked(app)) {
                 forceEndSession(app)
                 // The home screen went away with the old process, so Android would show another launcher.
-                if (locksHome(app)) {
-                    app.startActivity(Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                }
+                lockHomeIfOpen(app)
             }
         }, 1000)
     }
@@ -293,6 +292,17 @@ object KidLock {
      * Emptying the allowlist makes Android drop every locked task and leave lock task mode;
      * then the allowlist is restored.
      */
+    fun forceUnlock(context: Context) {
+        if (isLocked(context)) forceEndSession(context)
+    }
+
+    /** Puts the locked "Pick an app" in front when nothing holds the device, such as after Resume or an update. */
+    fun lockHomeIfOpen(context: Context) {
+        if (locksHome(context) && !isLocked(context) && !Bedtime.isLocked(context)) {
+            context.startActivity(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+    }
+
     @Synchronized
     private fun forceEndSession(context: Context) {
         if (!isDeviceOwner(context)) return

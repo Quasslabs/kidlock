@@ -220,7 +220,10 @@ class MainActivity : AppCompatActivity() {
 
     /** Parent settings needs the device open, for "Open an app" and Android's permission questions. */
     private fun unlockHome() {
-        if (KidLock.isLocked(this) && !KidLock.inSession(this)) stopLockTask()
+        if (!KidLock.isLocked(this) || KidLock.inSession(this)) return
+        stopLockTask()
+        // Android can ignore that after KidLock's process has died (see KidLock.ensureSessionEnds).
+        launcherSection.postDelayed({ if (inFront && settingsUnlocked) KidLock.forceUnlock(this) }, 1000)
     }
 
     private fun renderLauncher() {

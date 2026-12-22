@@ -52,7 +52,7 @@ KidLock ships with **Total lockdown** as the default. **Light** is one tap away 
 - The SIM stays in.
 
 **Limitations**
-- Calls, texts, and mobile data all work outside a session.
+- Calls, texts, and mobile data all work outside a session. With **KidLock is the home screen** on, allow the phone and messaging apps too, because only allowed apps open.
 - Airplane mode is up to the child. You can switch it on, but they can switch it off; Android has no way to lock it on (see [Why not airplane mode?](#why-not-airplane-mode)).
 - Emergency calls, other apps between sessions, and forced reboots behave the same as in Total lockdown.
 
@@ -203,7 +203,7 @@ While KidLock is paused, nothing protects the device: anyone holding it can fact
 Curfew keeps a log of every parent unlock, every extra time given, and every wrong KidLock PIN during curfew hours, including hours a parent has already opened with extra time. Each entry has the time, what was opened, and how. See it under **Unlock log** in Parent settings.
 
 - **Photos** are off by default. With the switch on, KidLock takes one front camera photo with each unlock and wrong PIN. The bedtime screen says so, and Android 12 and later show a camera dot. During extra time there is no such notice. If a photo could not be taken, the entry says "Photo not taken".
-- **Entries are kept for 90 days**, then removed. An entry made while the clock was wrong, such as after a flat battery, is kept.
+- **Entries are kept for at least 90 days.** They are removed after another week of the device being on, so setting the clock ahead does not erase them. An entry made while the clock was wrong, such as after a flat battery, is kept.
 - **If storage is full,** the unlock still works but may not be logged.
 - **KidLock has no button to delete entries**, and Android is built not to let anyone clear the data of a Device Owner app. Removing Device Owner and uninstalling KidLock, or a factory reset, does erase the log.
 - **Everything stays on the device.** KidLock still has no network code, so it cannot send an alert.

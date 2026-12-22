@@ -40,6 +40,12 @@ class UnlockLogTest {
         assertEquals(0, old.size)
     }
 
+    @Test fun waitingCountsOnlyRunningTime() {
+        assertEquals(day + 5, UnlockLog.waited(day, lastElapsed = 100, elapsed = 105))
+        // After a restart the running clock starts over, so what it shows is all new time.
+        assertEquals(day + 40, UnlockLog.waited(day, lastElapsed = 100, elapsed = 40))
+    }
+
     @Test fun aClockThatMovedBackNeverExpiresAnything() {
         val (keep, old) = UnlockLog.expired(listOf(UnlockEntry(200 * day, "", "", "")), 10 * day)
         assertEquals(1, keep.size)
