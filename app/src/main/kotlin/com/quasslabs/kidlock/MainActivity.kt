@@ -1,9 +1,11 @@
 package com.quasslabs.kidlock
 
+import android.app.TimePickerDialog
 import android.content.Intent
 import android.os.Bundle
 import android.text.Editable
 import android.text.TextWatcher
+import android.text.format.DateFormat
 import android.view.View
 import android.widget.Button
 import android.widget.CheckBox
@@ -16,6 +18,7 @@ import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.SwitchCompat
+import java.util.Calendar
 
 /**
  * Three states:
@@ -43,6 +46,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var levelLittle: RadioButton
     private lateinit var levelBig: RadioButton
     private lateinit var levelFree: RadioButton
+    private lateinit var curfewSwitch: SwitchCompat
+    private lateinit var biometricSwitch: SwitchCompat
+    private lateinit var screenLockSwitch: SwitchCompat
     private lateinit var pinField: EditText
     private lateinit var pinConfirmField: EditText
     private lateinit var launcherSearch: EditText
@@ -50,6 +56,9 @@ class MainActivity : AppCompatActivity() {
 
     private val checkBoxes = mutableMapOf<String, CheckBox>()
     private var settingsUnlocked = false
+
+    /** The curfew times on screen, in minutes after midnight, by preference key. Saved by Apply. */
+    private val curfewTimes = mutableMapOf<String, Int>()
 
     // What Parent settings showed when it was opened, so Apply can tell the parent's edits apart
     // from changes a computer made over ADB in the meantime.
@@ -81,6 +90,10 @@ class MainActivity : AppCompatActivity() {
         levelLittle = findViewById(R.id.levelLittle)
         levelBig = findViewById(R.id.levelBig)
         levelFree = findViewById(R.id.levelFree)
+        curfewSwitch = findViewById(R.id.curfewSwitch)
+        biometricSwitch = findViewById(R.id.biometricSwitch)
+        screenLockSwitch = findViewById(R.id.screenLockSwitch)
+        CURFEW_BUTTONS.forEach { (key, id) -> findViewById<Button>(id).setOnClickListener { pickCurfewTime(key) } }
         pinField = findViewById(R.id.pinField)
         pinConfirmField = findViewById(R.id.pinConfirmField)
         launcherSearch = findViewById(R.id.launcherSearch)
@@ -92,7 +105,7 @@ class MainActivity : AppCompatActivity() {
             "adb shell dpm set-device-owner $packageName/.AdminReceiver"
 
         findViewById<Button>(R.id.settingsButton).setOnClickListener {
-            KidLock.promptPin(this, "Parent PIN") {
+            ParentUnlock.prompt(this, "Parent settings") {
                 settingsUnlocked = true
                 render()
             }
@@ -118,6 +131,11 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        if (Bedtime.isLocked(this)) {
+            settingsUnlocked = false
+            Bedtime.refresh(this)
+            return
+        }
         // Reached while a session is still running (for example the home intent after an allowed app
         // exits): show the session screen instead of the launcher, so the session cannot be sidestepped.
         // sessionEnding covers the moment after Done, before Android has finished leaving lock task mode.
@@ -176,6 +194,19 @@ class MainActivity : AppCompatActivity() {
         debugSwitch.isEnabled = !shownAdbControl
         homeSwitch.isChecked = KidLock.isHomeScreen(this)
         powerSwitch.isChecked = prefs.getBoolean(KidLock.KEY_POWER_EXIT, true)
+        curfewSwitch.isChecked = Bedtime.isEnabled(this)
+        val schedule = Bedtime.schedule(this)
+        curfewTimes[Bedtime.KEY_SCHOOL_START] = schedule.schoolNight.start
+        curfewTimes[Bedtime.KEY_SCHOOL_END] = schedule.schoolNight.end
+        curfewTimes[Bedtime.KEY_WEEKEND_START] = schedule.weekend.start
+        curfewTimes[Bedtime.KEY_WEEKEND_END] = schedule.weekend.end
+        renderCurfewTimes()
+        biometricSwitch.isChecked = ParentUnlock.isEnabled(this)
+        // Stays usable while on, so a parent can always turn it off.
+        biometricSwitch.isEnabled = ParentUnlock.isAvailable(this) || biometricSwitch.isChecked
+        findViewById<View>(R.id.biometricUnavailable).visibility =
+            if (ParentUnlock.isAvailable(this)) View.GONE else View.VISIBLE
+        screenLockSwitch.isChecked = prefs.getBoolean(KidLock.KEY_SCREEN_LOCK, false)
         when (KidLock.kidLevel(this)) {
             KidLevel.LITTLE -> levelLittle.isChecked = true
             KidLevel.BIG -> levelBig.isChecked = true
@@ -196,6 +227,23 @@ class MainActivity : AppCompatActivity() {
         }
         shownAllowed = allowed intersect checkBoxes.keys
         filter(checkBoxes, appSearch.text.toString())
+    }
+
+    private fun renderCurfewTimes() = CURFEW_BUTTONS.forEach { (key, id) ->
+        val minutes = curfewTimes.getValue(key)
+        val time = Calendar.getInstance().apply {
+            set(Calendar.HOUR_OF_DAY, minutes / 60)
+            set(Calendar.MINUTE, minutes % 60)
+        }
+        findViewById<Button>(id).text = Bedtime.timeText(this, time.timeInMillis)
+    }
+
+    private fun pickCurfewTime(key: String) {
+        val current = curfewTimes.getValue(key)
+        TimePickerDialog(this, { _, hour, minute ->
+            curfewTimes[key] = hour * 60 + minute
+            renderCurfewTimes()
+        }, current / 60, current % 60, DateFormat.is24HourFormat(this)).show()
     }
 
     /** Hides every view whose label does not contain [query]. */
@@ -242,12 +290,16 @@ class MainActivity : AppCompatActivity() {
                     shownAdbControl, adbSwitch.isChecked, KidLock.adbControl(this)))
                 .putBoolean(KidLock.KEY_HOME_SCREEN, homeSwitch.isChecked)
                 .putBoolean(KidLock.KEY_POWER_EXIT, powerSwitch.isChecked)
+                .putBoolean(KidLock.KEY_SCREEN_LOCK, screenLockSwitch.isChecked)
+                .putBoolean(ParentUnlock.KEY_BIOMETRIC, biometricSwitch.isChecked)
+                .putBoolean(Bedtime.KEY_ENABLED, curfewSwitch.isChecked)
+                .apply { curfewTimes.forEach { (key, minutes) -> putInt(key, minutes) } }
                 .putStringSet(KidLock.KEY_PACKAGES, HashSet(SettingsMerge.allowed(
                     shownAllowed, selected, KidLock.allowedPackages(this)
                 ).filter { it in installed }))
                 .commit()
-            KidLock.applyPolicies(this)
         }
+        Bedtime.refresh(this) // applies the policies, and starts curfew at once if it is already that late
 
         pinField.text.clear()
         pinConfirmField.text.clear()
@@ -304,4 +356,13 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun toast(message: String) = Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+
+    private companion object {
+        val CURFEW_BUTTONS = mapOf(
+            Bedtime.KEY_SCHOOL_START to R.id.schoolStart,
+            Bedtime.KEY_SCHOOL_END to R.id.schoolEnd,
+            Bedtime.KEY_WEEKEND_START to R.id.weekendStart,
+            Bedtime.KEY_WEEKEND_END to R.id.weekendEnd,
+        )
+    }
 }

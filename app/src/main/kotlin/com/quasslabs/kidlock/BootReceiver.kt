@@ -4,11 +4,17 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 
-/** Re-applies the saved policy after a reboot. Device Owner policy persists on its own; this is a safety net. */
+/**
+ * Re-applies the saved policy and the curfew after a reboot, an update, or a clock or time zone change.
+ * Device Owner policy persists on its own, but alarms do not survive a reboot.
+ */
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action == Intent.ACTION_BOOT_COMPLETED) {
-            KidLock.applyPolicies(context)
+        when (intent.action) {
+            Intent.ACTION_BOOT_COMPLETED,
+            Intent.ACTION_MY_PACKAGE_REPLACED,
+            Intent.ACTION_TIME_CHANGED,
+            Intent.ACTION_TIMEZONE_CHANGED -> Bedtime.refresh(context)
         }
     }
 }
