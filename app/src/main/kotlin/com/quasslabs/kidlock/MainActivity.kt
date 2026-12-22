@@ -111,8 +111,8 @@ class MainActivity : AppCompatActivity() {
             if (checked && !UnlockCamera.hasPermission(this)) requestPermissions(arrayOf(Manifest.permission.CAMERA), CAMERA_REQUEST)
         }
         findViewById<Button>(R.id.unlockLogButton).setOnClickListener { showUnlockLog() }
-        findViewById<Button>(R.id.addFaceButton).setOnClickListener { askForNewFace() }
-        findViewById<Button>(R.id.removeFaceButton).setOnClickListener { pickFaceToRemove() }
+        findViewById<Button>(R.id.addFaceButton).setOnClickListener { withPin { askForNewFace() } }
+        findViewById<Button>(R.id.removeFaceButton).setOnClickListener { withPin { pickFaceToRemove() } }
         CURFEW_BUTTONS.forEach { (key, id) -> findViewById<Button>(id).setOnClickListener { pickCurfewTime(key) } }
         pinField = findViewById(R.id.pinField)
         pinConfirmField = findViewById(R.id.pinConfirmField)
@@ -331,7 +331,7 @@ class MainActivity : AppCompatActivity() {
     /** True while a parent is in Parent settings, or during setup before the first PIN. */
     private fun mayChangeSettings() = settingsUnlocked || !KidLock.hasPin(this)
 
-    private fun apply() {
+    private fun apply(oldPinChecked: Boolean = false) {
         if (!mayChangeSettings()) return
         val pin = pinField.text.toString()
         val confirm = pinConfirmField.text.toString()
@@ -341,6 +341,9 @@ class MainActivity : AppCompatActivity() {
             pin != confirm -> return toast("PINs do not match")
         }
 
+        if (pin.isNotEmpty() && KidLock.hasPin(this) && !oldPinChecked) {
+            return KidLock.promptPin(this, "Current PIN") { apply(oldPinChecked = true) }
+        }
         if (pin.isNotEmpty()) KidLock.setPin(this, pin)
         KidLock.setMode(this, if (modeLight.isChecked) Mode.LIGHT else Mode.TOTAL)
         KidLock.setKidLevel(this, when {
@@ -450,9 +453,17 @@ class MainActivity : AppCompatActivity() {
 
     private fun roleText(role: FaceRole) = if (role == FaceRole.PARENT) "parent, unlocks" else "kid, never unlocks"
 
-    private fun askForNewFace() {
+    /**
+     * Faces and the PIN decide who gets in from now on, so changing them always takes the PIN. Whoever fooled
+     * the face check once must not be able to save their own face or shut the parents out.
+     */
+    private fun withPin(action: () -> Unit) {
         if (!mayChangeSettings()) return
-        if (!KidLock.hasPin(this)) return toast("Set a PIN first") // the PIN stays the way in when a face fails
+        if (!KidLock.hasPin(this)) return toast("Set a PIN first")
+        KidLock.promptPin(this, "KidLock PIN") { if (mayChangeSettings()) action() }
+    }
+
+    private fun askForNewFace() {
         if (!UnlockCamera.hasPermission(this)) {
             requestPermissions(arrayOf(Manifest.permission.CAMERA), CAMERA_REQUEST)
             return
@@ -472,28 +483,46 @@ class MainActivity : AppCompatActivity() {
             .setTitle("Add a face")
             .setView(content)
             .setPositiveButton("Start camera") { _, _ ->
-                val label = name.text.toString().trim().ifEmpty { "Unnamed" }
-                enrollFace(label, if (kid.isChecked) FaceRole.KID else FaceRole.PARENT)
+                val label = name.text.toString().trim()
+                when {
+                    label.isEmpty() -> toast("Enter a name")
+                    FaceStore.load(this).any { it.name.equals(label, ignoreCase = true) } ->
+                        toast("There is already a face named $label. Remove it first.")
+                    else -> enrollFace(label, if (kid.isChecked) FaceRole.KID else FaceRole.PARENT)
+                }
             }
             .setNegativeButton("Cancel", null)
             .show()
     }
 
-    private fun enrollFace(name: String, role: FaceRole) = FaceDialog.enroll(this, name, onDone = { samples ->
-        val others = FaceStore.load(this).filter { it.name != name }
-        val clash = others.firstOrNull { it.role != role && samples.any { s -> FaceMatch.score(s, it) >= FaceMatch.SAME_PERSON } }
-        when {
-            !mayChangeSettings() -> Unit
-            // Saved in both roles, the parent would be refused as a lookalike.
-            clash != null -> toast("Too much like ${clash.name}. Not saved.")
-            FaceStore.save(this, others + SavedFace(name, role, samples)) -> toast("Saved $name")
-            else -> toast("Could not save. Storage may be full.")
+    private fun enrollFace(name: String, role: FaceRole) = FaceDialog.enroll(this, name, onDone = { samples, picture ->
+        val new = SavedFace(name, role, samples)
+        val others = FaceStore.load(this).filter { it.role != role }
+        val alike = others.maxByOrNull { FaceMatch.likeness(new, it) }
+        val likeness = alike?.let { FaceMatch.likeness(new, it) } ?: -1f
+        val note = when {
+            likeness >= FaceMatch.SURELY_SAME -> return@enroll toast("This is ${alike?.name}'s face. Not saved.")
+            likeness >= FaceMatch.SAME_PERSON ->
+                "\n\nThis face is a lot like ${alike?.name}'s. Test both: the parent may have to use the PIN more often."
+            else -> ""
         }
-        renderFaces()
+        val view = ImageView(this).apply { setImageBitmap(picture); adjustViewBounds = true }
+        parentDialog = AlertDialog.Builder(this)
+            .setTitle("Save this face?")
+            .setMessage("$name: ${roleText(role)}.$note")
+            .setView(view)
+            .setPositiveButton("Save") { _, _ ->
+                if (mayChangeSettings()) {
+                    toast(if (FaceStore.save(this, FaceStore.load(this) + new)) "Saved $name" else "Could not save. Storage may be full.")
+                    renderFaces()
+                }
+            }
+            .setNegativeButton("Discard", null)
+            .show()
+            .apply { window?.addFlags(LayoutParams.FLAG_SECURE) }
     }, onUnavailable = { toast("The camera is not available") })
 
     private fun pickFaceToRemove() {
-        if (!mayChangeSettings()) return
         val faces = FaceStore.load(this)
         parentDialog = AlertDialog.Builder(this)
             .setTitle("Remove a face")

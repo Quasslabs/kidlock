@@ -35,8 +35,8 @@ object FaceMatch {
     /** A parent must also beat every saved child's face by this much. */
     const val KID_MARGIN = 0.10f
 
-    /** The lowest similarity still accepted while the head is turned, when every match gets weaker. */
-    const val STILL_SAME = 0.25f
+    /** The lowest similarity accepted between straight and turned, where every match gets weaker. */
+    const val STILL_SAME = 0.35f
 
     fun similarity(a: FloatArray, b: FloatArray): Float {
         if (a.size != b.size || a.isEmpty()) return -1f
@@ -57,6 +57,13 @@ object FaceMatch {
         return if (best.isEmpty()) -1f else best.average().toFloat()
     }
 
+    /** How alike two saved people are. */
+    fun likeness(a: SavedFace, b: SavedFace): Float =
+        if (a.samples.isEmpty()) -1f else a.samples.map { score(it, b) }.average().toFloat()
+
+    /** From here on two saved faces are the same person, not just alike. */
+    const val SURELY_SAME = 0.80f
+
     /** The saved parent this face belongs to, or null when it is nobody, unclear, or closer to a child. */
     fun parent(face: FloatArray, saved: List<SavedFace>): SavedFace? {
         val (parents, kids) = saved.partition { it.role == FaceRole.PARENT }
@@ -68,17 +75,17 @@ object FaceMatch {
 }
 
 /**
- * One camera frame with a face in it. [turn] is how far the nose sits from the middle of the eyes, in eye
- * distances: about 0 when looking straight ahead, positive when the head turns to the person's own left.
+ * One camera frame with a face in it. [turn] is how far the nose sits from the middle of the eyes, measured
+ * along the line between them, so tilting a photo does not change it. In eye distances it is about 0 when looking straight ahead, positive when the head turns to the person's own left.
  * [x], [y] and [size] place the face in the frame.
  */
 class FaceFrame(val turn: Float, val x: Float, val y: Float, val size: Float, val face: FloatArray)
 
 /**
- * Decides whether a parent is really in front of the camera: look straight, turn the head to a side picked at
- * random, look straight again. A flat photo cannot do the turn, because its nose stays between its eyes
- * however it is tilted. The same face has to stay in view the whole time, so a photo cannot be swapped for a
- * real head halfway.
+ * Decides whether a parent is really in front of the camera: look straight, then turn the head to a side
+ * picked at random, [TURNS] times, looking straight again after each. Only the next side is ever shown, and
+ * each turn has a short limit, so there is little time to find the right piece of a video. After the first
+ * match nothing starts over: a wrong turn, a swapped face or a pause is a refused try.
  */
 class FaceCheck(private val saved: List<SavedFace>, startedAt: Long, private val pickLeft: () -> Boolean) {
     enum class Step { LOOK, TURN_LEFT, TURN_RIGHT, LOOK_AGAIN, PASSED, FAILED }
@@ -90,58 +97,61 @@ class FaceCheck(private val saved: List<SavedFace>, startedAt: Long, private val
     var parent: SavedFace? = null
         private set
 
-    /** True once any face was seen, so an empty room does not count as a failed try. */
+    /** True once any face was seen, so an empty room does not count as a refused try. */
     var sawFace = false
         private set
 
-    private val deadline = startedAt + TOTAL_MS
+    private val deadline = startedAt + LOOK_MS
     private var stepStarted = startedAt
     private var streak = 0
+    private var turns = 0
     private var last: FaceFrame? = null
     private var lastSeen = startedAt
 
-    /** Call for every frame, with null when there is no face or more than one. */
+    /** Call for every frame, with null when there is no face, more than one, or one that is tilted. */
     fun onFrame(now: Long, frame: FaceFrame?): Step {
         if (step == Step.PASSED || step == Step.FAILED) return step
-        if (now > deadline) return go(Step.FAILED, now)
+        if (step == Step.LOOK && now > deadline) return go(Step.FAILED, now)
+        if (step != Step.LOOK && now - stepStarted > STEP_MS) return go(Step.FAILED, now)
         if (frame == null) {
-            streak = 0
-            if (step != Step.LOOK && now - lastSeen > MAX_GAP_MS) restart(now)
-            return step
+            if (step == Step.LOOK) streak = 0
+            return if (step != Step.LOOK && now - lastSeen > MAX_GAP_MS) go(Step.FAILED, now) else step
         }
         sawFace = true
         val jumped = last?.let { jumped(it, frame) } ?: false
         last = frame
         lastSeen = now
-        when (step) {
-            Step.LOOK -> {
-                val match = if (abs(frame.turn) <= STRAIGHT) FaceMatch.parent(frame.face, saved) else null
-                streak = if (match != null && (streak == 0 || match === parent) && !jumped) streak + 1 else 0
-                if (match != null) parent = match
-                if (streak >= LOOK_FRAMES) go(if (pickLeft()) Step.TURN_LEFT else Step.TURN_RIGHT, now)
+        val match = FaceMatch.parent(frame.face, saved)
+        if (step == Step.LOOK) return look(now, frame, match, jumped)
+
+        val score = parent?.let { FaceMatch.score(frame.face, it) } ?: -1f
+        if (jumped || score < FaceMatch.STILL_SAME) return go(Step.FAILED, now)
+        // Where it counts, straight or fully turned, the face must match as well as at the start.
+        val same = match === parent
+        if (step == Step.LOOK_AGAIN) {
+            return when {
+                !same || abs(frame.turn) > STRAIGHT -> step
+                turns >= TURNS -> go(Step.PASSED, now)
+                else -> nextTurn(now)
             }
-            Step.TURN_LEFT, Step.TURN_RIGHT -> {
-                val towards = if (step == Step.TURN_LEFT) frame.turn else -frame.turn
-                when {
-                    !stillParent(frame, jumped) || now - stepStarted > STEP_MS -> restart(now)
-                    towards <= -TURNED -> go(Step.FAILED, now) // the wrong way, as a recording would
-                    towards >= TURNED -> if (++streak >= TURN_FRAMES) go(Step.LOOK_AGAIN, now)
-                    else -> streak = 0
-                }
-            }
-            Step.LOOK_AGAIN -> when {
-                !stillParent(frame, jumped) || now - stepStarted > STEP_MS -> restart(now)
-                abs(frame.turn) > STRAIGHT -> streak = 0
-                FaceMatch.parent(frame.face, saved) === parent -> if (++streak >= LOOK_FRAMES) go(Step.PASSED, now)
-                else -> streak = 0
-            }
-            Step.PASSED, Step.FAILED -> Unit
         }
-        return step
+        val towards = if (step == Step.TURN_LEFT) frame.turn else -frame.turn
+        if (towards <= -TURNED) return go(Step.FAILED, now) // the wrong way
+        if (!same || towards < TURNED) return step
+        turns++
+        return go(Step.LOOK_AGAIN, now)
     }
 
-    private fun stillParent(frame: FaceFrame, jumped: Boolean) =
-        !jumped && parent?.let { FaceMatch.score(frame.face, it) >= FaceMatch.STILL_SAME } ?: false
+    private fun look(now: Long, frame: FaceFrame, match: SavedFace?, jumped: Boolean): Step {
+        val good = match != null && abs(frame.turn) <= STRAIGHT && !jumped
+        streak = when {
+            !good -> 0
+            match === parent -> streak + 1
+            else -> 1
+        }
+        if (good) parent = match
+        return if (streak >= LOOK_FRAMES) nextTurn(now) else step
+    }
 
     /** A real head moves smoothly from frame to frame; a swapped one appears somewhere else or in another size. */
     private fun jumped(a: FaceFrame, b: FaceFrame): Boolean {
@@ -149,10 +159,7 @@ class FaceCheck(private val saved: List<SavedFace>, startedAt: Long, private val
         return moved > 0.6f || b.size / a.size !in 0.6f..1.7f
     }
 
-    private fun restart(now: Long) {
-        parent = null
-        go(Step.LOOK, now)
-    }
+    private fun nextTurn(now: Long) = go(if (pickLeft()) Step.TURN_LEFT else Step.TURN_RIGHT, now)
 
     private fun go(next: Step, now: Long): Step {
         step = next
@@ -164,35 +171,59 @@ class FaceCheck(private val saved: List<SavedFace>, startedAt: Long, private val
     companion object {
         const val STRAIGHT = 0.16f
         const val TURNED = 0.30f
+        const val TURNS = 3
         private const val LOOK_FRAMES = 3
-        private const val TURN_FRAMES = 2
         private const val MAX_GAP_MS = 700L
-        private const val STEP_MS = 7_000L
-        const val TOTAL_MS = 30_000L
+
+        /** For one turn, and for coming back from it. */
+        const val STEP_MS = 3_000L
+        const val LOOK_MS = 20_000L
     }
 }
 
-/** Collects the samples for a new saved face. */
+/** Collects the samples for a new saved face: some straight, some turned to each side. */
 class FaceEnrollment {
+    enum class Want { STRAIGHT, LEFT, RIGHT }
+
     private val samples = mutableListOf<FloatArray>()
     private var lastAt = 0L
 
-    val progress: Float get() = samples.size / SAMPLES.toFloat()
+    /** What the person should do next. */
+    val want: Want
+        get() = when {
+            samples.size < STRAIGHT_SAMPLES -> Want.STRAIGHT
+            samples.size < STRAIGHT_SAMPLES + SIDE_SAMPLES -> Want.LEFT
+            else -> Want.RIGHT
+        }
+    val progress: Float get() = samples.size / TOTAL.toFloat()
 
     /** The finished samples, or null while more are needed. */
     fun onFrame(now: Long, frame: FaceFrame?): List<FloatArray>? {
-        if (frame == null || abs(frame.turn) > MAX_TURN || now - lastAt < SPACING_MS) return null
-        // Someone else stepped in, or the first sample was a bad one: start over with this face.
-        if (samples.isNotEmpty() && samples.map { FaceMatch.similarity(it, frame.face) }.average() < SAME_FACE) samples.clear()
-        samples += frame.face
+        if (frame == null || now - lastAt < SPACING_MS) return null
+        val fits = when (want) {
+            Want.STRAIGHT -> abs(frame.turn) <= FaceCheck.STRAIGHT
+            Want.LEFT -> frame.turn in FaceCheck.TURNED..MAX_TURN
+            Want.RIGHT -> -frame.turn in FaceCheck.TURNED..MAX_TURN
+        }
+        if (!fits) return null
         lastAt = now
-        return if (samples.size >= SAMPLES) samples.toList() else null
+        // Someone else stepped in, or the first sample was a bad one: start over.
+        val needed = if (want == Want.STRAIGHT) SAME_STRAIGHT else SAME_TURNED
+        if (samples.isNotEmpty() && samples.take(STRAIGHT_SAMPLES).map { FaceMatch.similarity(it, frame.face) }.average() < needed) {
+            samples.clear()
+            return null
+        }
+        samples += frame.face
+        return if (samples.size >= TOTAL) samples.toList() else null
     }
 
     private companion object {
-        const val SAMPLES = 10
-        const val SPACING_MS = 400L
-        const val MAX_TURN = 0.25f
-        const val SAME_FACE = 0.55
+        const val STRAIGHT_SAMPLES = 6
+        const val SIDE_SAMPLES = 4
+        const val TOTAL = STRAIGHT_SAMPLES + 2 * SIDE_SAMPLES
+        const val SPACING_MS = 300L
+        const val MAX_TURN = 0.8f
+        const val SAME_STRAIGHT = 0.55
+        const val SAME_TURNED = 0.30
     }
 }

@@ -48,9 +48,10 @@ class FaceMatchTest {
     }
 
     /** Feeds frames 200 ms apart and remembers the last step. */
-    private inner class Run(left: Boolean, saved: List<SavedFace> = listOf(parent, kid)) {
+    private inner class Run(vararg lefts: Boolean, saved: List<SavedFace> = listOf(parent, kid)) {
         var now = 0L
-        val check = FaceCheck(saved, 0) { left }
+        private val sides = lefts.iterator()
+        val check = FaceCheck(saved, 0) { sides.next() }
         fun feed(turn: Float, face: FloatArray = parentFace, times: Int = 1, x: Float = 300f, size: Float = 200f): Step {
             repeat(times) { now += 200; check.onFrame(now, FaceFrame(turn, x, 240f, size, face)) }
             return check.step
@@ -58,62 +59,83 @@ class FaceMatchTest {
         fun gap(ms: Long): Step { now += ms; return check.onFrame(now, null) }
     }
 
-    @Test fun lookTurnLookPasses() {
-        for (left in listOf(true, false)) Run(left).run {
-            assertEquals(if (left) Step.TURN_LEFT else Step.TURN_RIGHT, feed(0f, times = 3))
-            val side = if (left) 1 else -1
-            feed(0.2f * side)
-            assertEquals(Step.LOOK_AGAIN, feed(0.4f * side, times = 2))
-            assertEquals(Step.PASSED, feed(0f, times = 3))
-            assertEquals(parent, check.parent)
-        }
+    @Test fun threeTurnsToTheShownSidesPass() = Run(true, false, false).run {
+        assertEquals(Step.TURN_LEFT, feed(0f, times = 3))
+        assertEquals("not far enough yet", Step.TURN_LEFT, feed(0.2f))
+        assertEquals(Step.LOOK_AGAIN, feed(0.4f))
+        assertEquals(Step.TURN_RIGHT, feed(0f))
+        assertEquals(Step.LOOK_AGAIN, feed(-0.4f))
+        assertEquals("the same side again needs looking straight first", Step.LOOK_AGAIN, feed(-0.4f))
+        assertEquals(Step.TURN_RIGHT, feed(0f))
+        assertEquals(Step.LOOK_AGAIN, feed(-0.4f))
+        assertEquals(Step.PASSED, feed(0f))
+        assertEquals(parent, check.parent)
     }
 
-    @Test fun aPhotoThatNeverTurnsDoesNotPass() = Run(true).run {
-        feed(0f, times = 200)
-        assertEquals(Step.FAILED, check.step)
+    @Test fun aPhotoThatNeverTurnsFails() = Run(true).run {
+        assertEquals(Step.FAILED, feed(0f, times = 40))
         assertTrue(check.sawFace)
     }
 
-    @Test fun turningTheWrongWayFails() = Run(true).run {
+    @Test fun turningTheWrongWayFailsForGood() = Run(true).run {
         feed(0f, times = 3)
         assertEquals(Step.FAILED, feed(-0.4f))
-        assertEquals("a failed check stays failed", Step.FAILED, feed(0f, times = 5))
+        assertEquals(Step.FAILED, feed(0f, times = 5))
     }
 
-    @Test fun someoneElseCannotDoTheTurn() = Run(true).run {
+    @Test fun aSlowTurnFails() = Run(true).run {
         feed(0f, times = 3)
-        assertEquals(Step.LOOK, feed(0.4f, strangerFace))
+        assertEquals("three seconds is the limit", Step.TURN_LEFT, feed(0f, times = 15))
+        assertEquals(Step.FAILED, feed(0.4f))
     }
 
-    @Test fun someoneElseCannotFinishTheCheck() = Run(true).run {
-        feed(0f, times = 3)
-        assertEquals(Step.LOOK_AGAIN, feed(0.4f, times = 2))
-        feed(0f, kidFace, times = 20)
-        assertTrue(check.step != Step.PASSED)
+    @Test fun nobodyElseCanDoTheTurnOrTheReturn() {
+        for (other in listOf(strangerFace, kidFace)) {
+            Run(true).run { feed(0f, times = 3); assertEquals(Step.FAILED, feed(0.4f, other, times = 20)) }
+            Run(true).run { feed(0f, times = 3); feed(0.4f); assertEquals(Step.FAILED, feed(0f, other, times = 20)) }
+        }
     }
 
-    @Test fun aFaceThatJumpsOrVanishesStartsOver() {
-        Run(true).run { feed(0f, times = 3); assertEquals(Step.LOOK, feed(0.4f, x = 600f)) }
-        Run(true).run { feed(0f, times = 3); assertEquals(Step.LOOK, feed(0.4f, size = 80f)) }
-        Run(true).run { feed(0f, times = 3); assertEquals(Step.TURN_LEFT, gap(300)); assertEquals(Step.LOOK, gap(600)) }
+    @Test fun aSavedKidNeverGetsPastTheFirstLook() = Run().run {
+        assertEquals(Step.LOOK, feed(0f, kidFace, times = 50))
+        assertEquals(Step.FAILED, feed(0f, kidFace, times = 60))
     }
 
-    @Test fun anEmptyRoomFailsWithoutCountingAsATry() = Run(true).run {
-        assertEquals(Step.FAILED, gap(FaceCheck.TOTAL_MS + 1))
+    @Test fun aFaceThatJumpsOrVanishesFails() {
+        Run(true).run { feed(0f, times = 3); assertEquals(Step.FAILED, feed(0.4f, x = 600f)) }
+        Run(true).run { feed(0f, times = 3); assertEquals(Step.FAILED, feed(0.4f, size = 80f)) }
+        Run(true).run { feed(0f, times = 3); assertEquals(Step.TURN_LEFT, gap(300)); assertEquals(Step.FAILED, gap(600)) }
+    }
+
+    @Test fun beforeTheFirstMatchNothingIsLost() = Run(true).run {
+        feed(0f, times = 2)
+        gap(2000)
+        assertEquals("the count starts again", Step.LOOK, feed(0f, times = 2))
+        assertEquals(Step.TURN_LEFT, feed(0f))
+    }
+
+    @Test fun anEmptyRoomFailsWithoutCountingAsATry() = Run().run {
+        assertEquals(Step.FAILED, gap(FaceCheck.LOOK_MS + 1))
         assertEquals(false, check.sawFace)
     }
 
-    @Test fun enrollmentCollectsOnePersonAndStartsOverForAnother() {
+    @Test fun enrollmentWantsStraightThenBothSidesOfOnePerson() {
         val enrollment = FaceEnrollment()
         var now = 0L
-        fun feed(face: FloatArray, turn: Float = 0f): List<FloatArray>? { now += 500; return enrollment.onFrame(now, FaceFrame(turn, 0f, 0f, 200f, face)) }
-        repeat(5) { assertNull(feed(strangerFace)) }
-        assertNull("turned too far", feed(parentFace, 0.5f))
-        assertEquals(0.5f, enrollment.progress, 0.01f)
-        repeat(9) { assertNull(feed(parentFace)) }
-        val samples = feed(parentFace)!!
-        assertEquals(10, samples.size)
-        assertTrue(samples.all { it.contentEquals(parentFace) })
+        fun feed(face: FloatArray, turn: Float): List<FloatArray>? {
+            now += 500
+            return enrollment.onFrame(now, FaceFrame(turn, 0f, 0f, 200f, face))
+        }
+        repeat(3) { feed(strangerFace, 0f) }
+        feed(parentFace, 0f)
+        assertEquals("another face starts it over", 0f, enrollment.progress, 0f)
+        repeat(6) { assertNull(feed(parentFace, 0f)) }
+        assertEquals(FaceEnrollment.Want.LEFT, enrollment.want)
+        assertNull("wrong side", feed(parentFace, -0.4f))
+        assertEquals(FaceEnrollment.Want.LEFT, enrollment.want)
+        repeat(4) { assertNull(feed(parentFace, 0.4f)) }
+        assertEquals(FaceEnrollment.Want.RIGHT, enrollment.want)
+        repeat(3) { assertNull(feed(parentFace, -0.4f)) }
+        assertEquals(14, feed(parentFace, -0.4f)!!.size)
     }
 }

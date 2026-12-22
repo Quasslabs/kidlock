@@ -4,7 +4,9 @@ import android.content.Context
 import android.util.AtomicFile
 import android.util.Log
 import java.io.File
+import java.io.FileOutputStream
 import java.io.IOException
+import kotlin.math.abs
 import kotlin.math.hypot
 import org.opencv.android.OpenCVLoader
 import org.opencv.core.Mat
@@ -61,7 +63,11 @@ object FaceStore {
 class FaceEngine private constructor(private val detector: FaceDetectorYN, private val recognizer: FaceRecognizerSF) {
     private var size = Size(0.0, 0.0)
 
-    /** The largest face in [bgr], an upright picture, or null when there is none that is clear and near enough. */
+    /**
+     * The face in [bgr], an upright picture. Null when there is none that is clear and near enough, when a
+     * second face is nearly as near, or when the head is tilted far to one side.
+     */
+    @Synchronized
     fun read(bgr: Mat): FaceFrame? {
         val faces = Mat()
         val aligned = Mat()
@@ -75,12 +81,17 @@ class FaceEngine private constructor(private val detector: FaceDetectorYN, priva
             // Each row: x, y, width, height, right eye, left eye, nose, two mouth corners (x and y each), score.
             val row = (0 until faces.rows()).maxByOrNull { faces.get(it, 2)[0] } ?: return null
             val v = FloatArray(15).also { faces.get(row, 0, it) }
-            val eyes = hypot(v[6] - v[4], v[7] - v[5])
-            if (v[2] < MIN_FACE || eyes < 1f) return null
+            if ((0 until faces.rows()).any { it != row && faces.get(it, 2)[0] > v[2] * SECOND_FACE }) return null
+            val eyesX = v[6] - v[4]
+            val eyesY = v[7] - v[5]
+            val eyes = hypot(eyesX, eyesY)
+            if (v[2] < MIN_FACE || eyes < 1f || abs(eyesY) > eyes * MAX_TILT) return null
             recognizer.alignCrop(bgr, faces.row(row), aligned)
             recognizer.feature(aligned, feature)
             val numbers = FloatArray(feature.total().toInt()).also { feature.get(0, 0, it) }
-            val turn = (v[8] - (v[4] + v[6]) / 2) / eyes
+            val noseX = v[8] - (v[4] + v[6]) / 2
+            val noseY = v[9] - (v[5] + v[7]) / 2
+            val turn = (noseX * eyesX + noseY * eyesY) / (eyes * eyes)
             return FaceFrame(turn, v[0] + v[2] / 2, v[1] + v[3] / 2, v[2], numbers)
         } finally {
             faces.release()
@@ -96,6 +107,12 @@ class FaceEngine private constructor(private val detector: FaceDetectorYN, priva
 
         /** The recognizer works on 112 pixels; a smaller face gives unreliable numbers. */
         private const val MIN_FACE = 90f
+
+        /** A second face at least this large, compared with the first, makes it unclear who is being checked. */
+        private const val SECOND_FACE = 0.5f
+
+        /** The sine of the steepest accepted tilt, about 25 degrees. */
+        private const val MAX_TILT = 0.42f
         private var loaded: FaceEngine? = null
 
         /** Loads the models on first use, which takes a few seconds on a slow tablet. Null if that fails. */
@@ -121,7 +138,10 @@ class FaceEngine private constructor(private val detector: FaceDetectorYN, priva
                 folder.mkdirs()
                 folder.listFiles { old -> old.name.endsWith(name) || old.name.endsWith(".part") }?.forEach { it.delete() }
                 val part = File(folder, "$name.part")
-                context.assets.open(name).use { input -> part.outputStream().use { input.copyTo(it) } }
+                context.assets.open(name).use { input -> FileOutputStream(part).use {
+                    input.copyTo(it)
+                    it.fd.sync() // or a power cut could leave a broken model under the final name
+                } }
                 if (!part.renameTo(file)) throw IOException("Could not unpack $name")
             }
             return file.path

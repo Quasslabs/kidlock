@@ -424,6 +424,7 @@ object KidLock {
             .setView(container)
             .setPositiveButton("OK") { _, _ ->
                 if (checkPin(activity, input.text.toString())) {
+                    FaceDialog.recordTry(activity, passed = true)
                     UnlockLog.record(activity, title, "KidLock PIN", withPhoto = true)
                     onSuccess()
                 } else {
