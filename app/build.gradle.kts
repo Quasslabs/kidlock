@@ -1,3 +1,5 @@
+import java.net.URI
+import java.security.MessageDigest
 import java.util.Properties
 
 plugins {
@@ -32,9 +34,11 @@ android {
         applicationId = "com.quasslabs.kidlock"
         minSdk = 26
         targetSdk = 34
-        versionCode = 7
-        versionName = "1.0.0-beta.6"
+        versionCode = 8
+        versionName = "1.0.0-beta.7"
     }
+
+    sourceSets["main"].assets.srcDir("face-models/models")
 
     signingConfigs {
         if (releaseKeystore != null && releasePassword != null) {
@@ -48,7 +52,11 @@ android {
     }
 
     buildTypes {
+        debug {
+            ndk { abiFilters += listOf("arm64-v8a", "x86_64") } // x86_64 is for the emulator
+        }
         release {
+            ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
             isMinifyEnabled = false
             signingConfig = signingConfigs.findByName("release")
         }
@@ -64,7 +72,38 @@ android {
     }
 }
 
+// The face check models are too big to keep in the repository. They are downloaded once, checked against
+// these SHA-256 sums, and packed into the app. KidLock itself never downloads anything.
+val faceModels = mapOf(
+    "face_detection_yunet/face_detection_yunet_2023mar.onnx" to
+        "8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4",
+    "face_recognition_sface/face_recognition_sface_2021dec.onnx" to
+        "0ba9fbfa01b5270c96627c4ef784da859931e02f04419c829e83484087c34e79",
+)
+val fetchFaceModels by tasks.registering {
+    val folder = file("face-models/models")
+    outputs.dir(folder)
+    doLast {
+        folder.mkdirs()
+        for ((path, sum) in faceModels) {
+            val target = File(folder, path.substringAfterLast("/"))
+            fun matches() = target.exists() && MessageDigest.getInstance("SHA-256").digest(target.readBytes())
+                .joinToString("") { "%02x".format(it) } == sum
+            if (matches()) continue
+            URI("https://github.com/opencv/opencv_zoo/raw/main/models/$path").toURL().openStream().use { input ->
+                target.outputStream().use { input.copyTo(it) }
+            }
+            if (!matches()) {
+                target.delete()
+                throw GradleException("${target.name} does not have the expected SHA-256")
+            }
+        }
+    }
+}
+tasks.named("preBuild") { dependsOn(fetchFaceModels) }
+
 dependencies {
+    implementation("org.opencv:opencv:4.10.0")
     implementation("androidx.appcompat:appcompat:1.7.0")
     testImplementation("junit:junit:4.13.2")
 }

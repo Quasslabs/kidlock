@@ -7,6 +7,7 @@ import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.text.Editable
+import android.text.InputType
 import android.text.TextWatcher
 import android.view.View
 import android.view.WindowManager.LayoutParams
@@ -17,6 +18,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.RadioButton
+import android.widget.RadioGroup
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
@@ -109,6 +111,8 @@ class MainActivity : AppCompatActivity() {
             if (checked && !UnlockCamera.hasPermission(this)) requestPermissions(arrayOf(Manifest.permission.CAMERA), CAMERA_REQUEST)
         }
         findViewById<Button>(R.id.unlockLogButton).setOnClickListener { showUnlockLog() }
+        findViewById<Button>(R.id.addFaceButton).setOnClickListener { askForNewFace() }
+        findViewById<Button>(R.id.removeFaceButton).setOnClickListener { pickFaceToRemove() }
         CURFEW_BUTTONS.forEach { (key, id) -> findViewById<Button>(id).setOnClickListener { pickCurfewTime(key) } }
         pinField = findViewById(R.id.pinField)
         pinConfirmField = findViewById(R.id.pinConfirmField)
@@ -268,6 +272,7 @@ class MainActivity : AppCompatActivity() {
         screenLockSwitch.isChecked = prefs.getBoolean(KidLock.KEY_SCREEN_LOCK, false)
         screenLockSwitch.isEnabled = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
         hour24Switch.isChecked = Bedtime.uses24Hour(this)
+        renderFaces()
         photoSwitch.isEnabled = UnlockCamera.hasFrontCamera(this)
         photoSwitch.isChecked = UnlockLog.photosEnabled(this) && UnlockCamera.hasPermission(this)
         when (KidLock.kidLevel(this)) {
@@ -432,6 +437,74 @@ class MainActivity : AppCompatActivity() {
 
     private fun toast(message: String) = Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
 
+    private fun renderFaces() {
+        val faces = FaceStore.load(this)
+        findViewById<TextView>(R.id.facesText).text = when {
+            !UnlockCamera.hasFrontCamera(this) -> "This device has no front camera."
+            faces.isEmpty() -> "No faces saved."
+            else -> faces.joinToString("\n") { "${it.name}: ${roleText(it.role)}" }
+        }
+        findViewById<Button>(R.id.addFaceButton).isEnabled = UnlockCamera.hasFrontCamera(this)
+        findViewById<Button>(R.id.removeFaceButton).isEnabled = faces.isNotEmpty()
+    }
+
+    private fun roleText(role: FaceRole) = if (role == FaceRole.PARENT) "parent, unlocks" else "kid, never unlocks"
+
+    private fun askForNewFace() {
+        if (!mayChangeSettings()) return
+        if (!KidLock.hasPin(this)) return toast("Set a PIN first") // the PIN stays the way in when a face fails
+        if (!UnlockCamera.hasPermission(this)) {
+            requestPermissions(arrayOf(Manifest.permission.CAMERA), CAMERA_REQUEST)
+            return
+        }
+        val name = EditText(this).apply { hint = "Name"; inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS }
+        val parent = RadioButton(this).apply { id = View.generateViewId(); text = "Parent: this face unlocks everything" }
+        val kid = RadioButton(this).apply { id = View.generateViewId(); text = "Kid: this face never unlocks. Helps tell a lookalike apart." }
+        val roles = RadioGroup(this).apply { addView(parent); addView(kid); check(parent.id) }
+        val side = (24 * resources.displayMetrics.density).toInt()
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(side, side / 3, side, 0)
+            addView(name)
+            addView(roles)
+        }
+        parentDialog = AlertDialog.Builder(this)
+            .setTitle("Add a face")
+            .setView(content)
+            .setPositiveButton("Start camera") { _, _ ->
+                val label = name.text.toString().trim().ifEmpty { "Unnamed" }
+                enrollFace(label, if (kid.isChecked) FaceRole.KID else FaceRole.PARENT)
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun enrollFace(name: String, role: FaceRole) = FaceDialog.enroll(this, name, onDone = { samples ->
+        val others = FaceStore.load(this).filter { it.name != name }
+        val clash = others.firstOrNull { it.role != role && samples.any { s -> FaceMatch.score(s, it) >= FaceMatch.SAME_PERSON } }
+        when {
+            !mayChangeSettings() -> Unit
+            // Saved in both roles, the parent would be refused as a lookalike.
+            clash != null -> toast("Too much like ${clash.name}. Not saved.")
+            FaceStore.save(this, others + SavedFace(name, role, samples)) -> toast("Saved $name")
+            else -> toast("Could not save. Storage may be full.")
+        }
+        renderFaces()
+    }, onUnavailable = { toast("The camera is not available") })
+
+    private fun pickFaceToRemove() {
+        if (!mayChangeSettings()) return
+        val faces = FaceStore.load(this)
+        parentDialog = AlertDialog.Builder(this)
+            .setTitle("Remove a face")
+            .setItems(faces.map { "${it.name}: ${roleText(it.role)}" }.toTypedArray()) { _, which ->
+                FaceStore.save(this, faces.filterIndexed { index, _ -> index != which })
+                renderFaces()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
     private fun showUnlockLog() {
         if (!mayChangeSettings()) return
         val entries = UnlockLog.entries(this)
@@ -456,7 +529,7 @@ class MainActivity : AppCompatActivity() {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == CAMERA_REQUEST && !UnlockCamera.hasPermission(this)) {
             photoSwitch.isChecked = false
-            toast("KidLock needs the camera permission for photos")
+            toast("KidLock needs the camera permission for photos and faces")
         }
     }
 
