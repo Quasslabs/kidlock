@@ -393,8 +393,10 @@ object KidLock {
             .setView(container)
             .setPositiveButton("OK") { _, _ ->
                 if (checkPin(activity, input.text.toString())) {
+                    UnlockLog.record(activity, title, "KidLock PIN", withPhoto = true)
                     onSuccess()
                 } else {
+                    UnlockLog.record(activity, "Wrong PIN: $title", "KidLock PIN", withPhoto = true)
                     Toast.makeText(activity, "Wrong PIN", Toast.LENGTH_SHORT).show()
                 }
             }

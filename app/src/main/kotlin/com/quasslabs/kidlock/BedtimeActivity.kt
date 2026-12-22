@@ -48,6 +48,11 @@ class BedtimeActivity : AppCompatActivity() {
             return
         }
         findViewById<TextView>(R.id.untilText).text = "Apps open again at ${Bedtime.timeText(this, state.until)}."
+        findViewById<TextView>(R.id.logNotice).text = if (UnlockLog.photosEnabled(this) && UnlockCamera.hasPermission(this)) {
+            "Unlocking now is logged for parents, with a photo."
+        } else {
+            "Unlocking now is logged for parents."
+        }
         if (!KidLock.inSession(this) && KidLock.dpm(this).isLockTaskPermitted(packageName)) {
             KidLock.sessionCount++
             startLockTask()
@@ -76,6 +81,7 @@ class BedtimeActivity : AppCompatActivity() {
         extraDialog = AlertDialog.Builder(this)
             .setTitle("Extra time")
             .setItems(choices.map { it.first }.toTypedArray()) { _, which ->
+                UnlockLog.record(this, "Gave: ${choices[which].first.lowercase()}", "", withPhoto = false)
                 Bedtime.grantExtra(this, choices[which].second)
             }
             .setNegativeButton("Cancel", null)

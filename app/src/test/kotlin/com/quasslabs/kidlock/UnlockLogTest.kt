@@ -1,0 +1,41 @@
+package com.quasslabs.kidlock
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class UnlockLogTest {
+    private val day = 24 * 60 * 60_000L
+
+    @Test fun entriesSurviveARoundTrip() {
+        val entry = UnlockEntry(1797909823028, "Parent unlock", "KidLock PIN", "1797909823028.jpg")
+        assertEquals(entry, UnlockEntry.decode(entry.encode()))
+        val bare = UnlockEntry(5, "Gave: 15 more minutes", "", "")
+        assertEquals(bare, UnlockEntry.decode(bare.encode()))
+    }
+
+    @Test fun textCannotBreakTheLineFormat() {
+        val decoded = UnlockEntry.decode(UnlockEntry(5, "a\tb\nc", "d\r", "").encode())
+        assertEquals(UnlockEntry(5, "a b c", "d ", ""), decoded)
+    }
+
+    @Test fun damagedLinesAreSkipped() {
+        assertNull(UnlockEntry.decode(""))
+        assertNull(UnlockEntry.decode("1797909823028\tParent un"))
+        assertNull(UnlockEntry.decode("x\ta\tb\tc"))
+    }
+
+    @Test fun entriesAreKeptForNinetyDays() {
+        val now = 200 * day
+        val (keep, old) = UnlockLog.expired(
+            listOf(90 * day, 91 * day, 110 * day, 110 * day - 1, 110 * day + 1).map { UnlockEntry(it, "", "", "") }, now)
+        assertEquals(listOf(110 * day, 110 * day + 1), keep.map { it.time })
+        assertEquals(listOf(90 * day, 91 * day, 110 * day - 1), old.map { it.time })
+    }
+
+    @Test fun aClockThatMovedBackNeverExpiresAnything() {
+        val (keep, old) = UnlockLog.expired(listOf(UnlockEntry(200 * day, "", "", "")), 10 * day)
+        assertEquals(1, keep.size)
+        assertEquals(0, old.size)
+    }
+}

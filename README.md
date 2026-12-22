@@ -11,7 +11,7 @@ It can also set a [curfew](#curfew), and accept a parent's [face or fingerprint]
 
 Kotlin, standard Views, `androidx.appcompat` only. No network code, no analytics. minSdk 26, targetSdk 34.
 
-**Privacy:** KidLock has no network code; nothing leaves the phone. It does not request the internet permission, collects no data, and keeps its settings and the salted PIN hash in the app's private storage on the device. The optional face or fingerprint unlock is Android's own check: KidLock asks Android whether the unlock worked and gets a yes or no. It never sees a face, a fingerprint, or the camera.
+**Privacy:** KidLock has no network code; nothing leaves the phone. It does not request the internet permission, sends no data anywhere, and keeps its settings, the salted PIN hash and the unlock log in the app's private storage on the device. The optional face or fingerprint unlock is Android's own check: KidLock asks Android whether the unlock worked and gets a yes or no. It never sees that face or fingerprint. The camera is used only for the optional [unlock log](#unlock-log) photos, which stay on the device too.
 
 ## Two modes
 
@@ -197,6 +197,15 @@ While KidLock is paused, nothing protects the device: anyone holding it can fact
 - There is no dialer on the bedtime screen. On a device that needs to make emergency calls, set a screen lock and turn on **Ask for the screen lock during a session**, so Android's own lock screen, with its emergency button, is one press of the power button away.
 - Closing an app loses whatever it had not saved. KidLock moves it to the background two seconds before closing it, which is when most games save.
 - Nothing is enforced while KidLock is paused, and that includes curfew.
+
+### Unlock log
+
+Curfew keeps a log of every parent unlock, every extra time given, and every wrong KidLock PIN during curfew hours, including hours a parent has already opened with extra time. Each entry has the time, what was opened, and how. See it under **Unlock log** in Parent settings.
+
+- **Photos** are off by default. With the switch on, KidLock takes one front camera photo with each unlock and wrong PIN. The bedtime screen says so, and Android shows its camera light.
+- **Entries are kept for 90 days**, then removed. KidLock has no button to delete them, and Android does not let anyone clear the data of a Device Owner app. Removing Device Owner and uninstalling KidLock, or a factory reset, does erase the log.
+- **Everything stays on the device.** KidLock still has no network code, so it cannot send an alert.
+- Pausing KidLock stops the log along with everything else, and changes made from a computer over ADB are not logged.
 
 ### Parent face or fingerprint
 
