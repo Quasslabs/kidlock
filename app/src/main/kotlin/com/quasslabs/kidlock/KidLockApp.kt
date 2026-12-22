@@ -27,6 +27,7 @@ import java.security.SecureRandom
 class KidLockApp : Application() {
     override fun onCreate() {
         super.onCreate()
+        UnlockLog.prune(this)
         // During a session, turning the screen off and on brings up the session screen (Back to app /
         // Done), so there is always a way to the PIN even when the app ignores Back. A Device Owner
         // is exempt from Android's background activity start limits, so this works from a receiver.
@@ -60,11 +61,24 @@ object KidLock {
     @Volatile var sessionEnding = false
 
     /**
-     * True during a KidLock session. Screen pinning by the user (LOCK_TASK_MODE_PINNED) is not
-     * a KidLock session, so it does not count.
+     * True while KidLock holds the device in lock task mode: in a session, during curfew, or on a locked
+     * "Pick an app". Screen pinning by the user (LOCK_TASK_MODE_PINNED) does not count.
      */
-    fun inSession(context: Context): Boolean =
+    fun isLocked(context: Context): Boolean =
         context.getSystemService(ActivityManager::class.java).lockTaskModeState == ActivityManager.LOCK_TASK_MODE_LOCKED
+
+    /** True during a KidLock session, but not when only "Pick an app" is locked. */
+    fun inSession(context: Context): Boolean = isLocked(context) && !prefs(context).getBoolean(KEY_HOME_LOCKED, false)
+
+    /** Saved, not just remembered, because Android keeps the lock when KidLock's process dies. */
+    fun setHomeLocked(context: Context, on: Boolean) = prefs(context).edit().putBoolean(KEY_HOME_LOCKED, on).apply()
+
+    /**
+     * With KidLock as the home screen, "Pick an app" is locked like a session. Being the home screen alone
+     * is not enough: a tablet's taskbar, Recents and the notification shade all lead to other apps.
+     */
+    fun locksHome(context: Context) =
+        isHomeScreen(context) && hasPin(context) && !isPaused(context) && isDeviceOwner(context)
 
     private const val PREFS = "kidlock"
     private const val KEY_PIN_HASH = "pin_hash"
@@ -77,6 +91,7 @@ object KidLock {
     const val KEY_HOME_SCREEN = "home_screen"
     const val KEY_POWER_EXIT = "power_exit"
     const val KEY_PAUSED = "paused"
+    private const val KEY_HOME_LOCKED = "home_locked"
     const val KEY_SCREEN_LOCK = "screen_lock_in_session"
     private const val KEY_KID_LEVEL = "kid_level"
     const val KEY_PACKAGES = "packages"
@@ -167,6 +182,7 @@ object KidLock {
     fun setPaused(context: Context, paused: Boolean) {
         prefs(context).edit().putBoolean(KEY_PAUSED, paused).commit()
         Bedtime.refresh(context) // also applies the policies
+        if (!paused) lockHomeIfOpen(context)
     }
 
     /** Every app with a home-screen icon, except KidLock itself, sorted by name. */
@@ -231,7 +247,7 @@ object KidLock {
             // Without the keyguard feature, Android skips the device's screen lock during a session.
             dpm.setLockTaskFeatures(
                 admin,
-                if (prefs.getBoolean(KEY_SCREEN_LOCK, false) || ParentUnlock.isEnabled(context)) {
+                if (prefs.getBoolean(KEY_SCREEN_LOCK, false) || ParentUnlock.isEnabled(context) || locksHome(context)) {
                     DevicePolicyManager.LOCK_TASK_FEATURE_KEYGUARD
                 } else {
                     DevicePolicyManager.LOCK_TASK_FEATURE_NONE
@@ -264,7 +280,11 @@ object KidLock {
         val session = sessionCount
         mainHandler.postDelayed({
             // Curfew may have started since Done was pressed, and its lock has to stay.
-            if (session == sessionCount && inSession(app) && !Bedtime.isLocked(app)) forceEndSession(app)
+            if (session == sessionCount && inSession(app) && !Bedtime.isLocked(app)) {
+                forceEndSession(app)
+                // The home screen went away with the old process, so Android would show another launcher.
+                lockHomeIfOpen(app)
+            }
         }, 1000)
     }
 
@@ -272,6 +292,17 @@ object KidLock {
      * Emptying the allowlist makes Android drop every locked task and leave lock task mode;
      * then the allowlist is restored.
      */
+    fun forceUnlock(context: Context) {
+        if (isLocked(context)) forceEndSession(context)
+    }
+
+    /** Puts the locked "Pick an app" in front when nothing holds the device, such as after Resume or an update. */
+    fun lockHomeIfOpen(context: Context) {
+        if (locksHome(context) && !isLocked(context) && !Bedtime.isLocked(context)) {
+            context.startActivity(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+    }
+
     @Synchronized
     private fun forceEndSession(context: Context) {
         if (!isDeviceOwner(context)) return
@@ -393,8 +424,10 @@ object KidLock {
             .setView(container)
             .setPositiveButton("OK") { _, _ ->
                 if (checkPin(activity, input.text.toString())) {
+                    UnlockLog.record(activity, title, "KidLock PIN", withPhoto = true)
                     onSuccess()
                 } else {
+                    UnlockLog.record(activity, "Wrong PIN: $title", "KidLock PIN", withPhoto = true)
                     Toast.makeText(activity, "Wrong PIN", Toast.LENGTH_SHORT).show()
                 }
             }

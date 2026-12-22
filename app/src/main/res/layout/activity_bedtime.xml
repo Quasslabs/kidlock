@@ -32,4 +32,13 @@
         android:minWidth="200dp"
         android:minHeight="56dp"
         android:text="Parent unlock" />
+
+    <TextView
+        android:id="@+id/logNotice"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="24dp"
+        android:gravity="center"
+        android:textColor="#B8B5C8"
+        android:textSize="14sp" />
 </LinearLayout>

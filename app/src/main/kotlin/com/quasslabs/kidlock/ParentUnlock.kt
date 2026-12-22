@@ -108,7 +108,10 @@ object ParentUnlock {
         val dialog = AlertDialog.Builder(activity)
             .setTitle("Approve \"$title\"?")
             .setMessage("This was asked for before you unlocked the device. If it was a child asking, tap No.")
-            .setPositiveButton("Yes") { _, _ -> onSuccess() }
+            .setPositiveButton("Yes") { _, _ ->
+                UnlockLog.record(activity, title, "Device screen lock", withPhoto = true)
+                onSuccess()
+            }
             .setNegativeButton("No", null)
             .create()
         dialog.setOnDismissListener { handler.removeCallbacksAndMessages(null) }
@@ -128,7 +131,9 @@ object ParentUnlock {
             .build()
             .authenticate(CancellationSignal(), activity.mainExecutor, object : BiometricPrompt.AuthenticationCallback() {
                 override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
-                    if (!activity.isFinishing && !activity.isDestroyed) onSuccess()
+                    if (activity.isFinishing || activity.isDestroyed) return
+                    UnlockLog.record(activity, title, "Face or fingerprint", withPhoto = true)
+                    onSuccess()
                 }
 
                 override fun onAuthenticationError(errorCode: Int, message: CharSequence) {

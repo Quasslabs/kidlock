@@ -10,8 +10,10 @@ import android.os.Handler
 import android.os.Looper
 import android.text.format.DateFormat
 import android.widget.Toast
+import java.text.SimpleDateFormat
 import java.time.ZoneId
 import java.util.Date
+import java.util.Locale
 
 /** Stores the curfew hours and switches the device in and out of curfew. The math lives in [Curfew]. */
 object Bedtime {
@@ -20,6 +22,7 @@ object Bedtime {
     const val KEY_SCHOOL_END = "curfew_school_end"
     const val KEY_WEEKEND_START = "curfew_weekend_start"
     const val KEY_WEEKEND_END = "curfew_weekend_end"
+    const val KEY_24_HOUR = "use_24_hour_times"
     const val KEY_EXTRA_UNTIL = "curfew_extra_until"
 
     /** Time for a running game to pause and save before its task is closed. */
@@ -67,6 +70,7 @@ object Bedtime {
         val app = context.applicationContext
         val now = System.currentTimeMillis()
         val state = state(app, now)
+        UnlockLog.prune(app)
         setAlarms(app, state?.let { Curfew.nextCheck(now, it) }, state?.let { Curfew.nextChange(it) })
         if (state is Curfew.State.Locked) {
             // Everything except closing the running app takes effect before the bedtime screen opens, so
@@ -92,7 +96,18 @@ object Bedtime {
         refresh(context)
     }
 
-    fun timeText(context: Context, millis: Long): String = DateFormat.getTimeFormat(context).format(Date(millis))
+    /** 12-hour am/pm unless a parent chose 24-hour times, whatever the device's own clock uses. */
+    fun uses24Hour(context: Context) = KidLock.prefs(context).getBoolean(KEY_24_HOUR, false)
+
+    fun timeText(context: Context, millis: Long): String = format(context, millis, "")
+
+    fun dateTimeText(context: Context, millis: Long): String = format(context, millis, "yMMMd")
+
+    private fun format(context: Context, millis: Long, date: String): String {
+        val locale = Locale.getDefault()
+        val pattern = DateFormat.getBestDateTimePattern(locale, date + if (uses24Hour(context)) "Hm" else "hma")
+        return SimpleDateFormat(pattern, locale).format(Date(millis))
+    }
 
     /**
      * An exact alarm for the next check, plus an ordinary one for the next change as a backup. Android 12

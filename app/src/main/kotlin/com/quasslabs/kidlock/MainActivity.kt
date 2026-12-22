@@ -1,5 +1,6 @@
 package com.quasslabs.kidlock
 
+import android.Manifest
 import android.app.Dialog
 import android.app.TimePickerDialog
 import android.content.Intent
@@ -7,12 +8,14 @@ import android.os.Build
 import android.os.Bundle
 import android.text.Editable
 import android.text.TextWatcher
-import android.text.format.DateFormat
 import android.view.View
+import android.view.WindowManager.LayoutParams
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
+import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ListView
 import android.widget.RadioButton
 import android.widget.TextView
 import android.widget.Toast
@@ -51,6 +54,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var curfewSwitch: SwitchCompat
     private lateinit var biometricSwitch: SwitchCompat
     private lateinit var screenLockSwitch: SwitchCompat
+    private lateinit var photoSwitch: SwitchCompat
+    private lateinit var hour24Switch: SwitchCompat
     private lateinit var pinField: EditText
     private lateinit var pinConfirmField: EditText
     private lateinit var launcherSearch: EditText
@@ -98,6 +103,12 @@ class MainActivity : AppCompatActivity() {
         curfewSwitch = findViewById(R.id.curfewSwitch)
         biometricSwitch = findViewById(R.id.biometricSwitch)
         screenLockSwitch = findViewById(R.id.screenLockSwitch)
+        photoSwitch = findViewById(R.id.photoSwitch)
+        hour24Switch = findViewById(R.id.hour24Switch)
+        photoSwitch.setOnCheckedChangeListener { _, checked ->
+            if (checked && !UnlockCamera.hasPermission(this)) requestPermissions(arrayOf(Manifest.permission.CAMERA), CAMERA_REQUEST)
+        }
+        findViewById<Button>(R.id.unlockLogButton).setOnClickListener { showUnlockLog() }
         CURFEW_BUTTONS.forEach { (key, id) -> findViewById<Button>(id).setOnClickListener { pickCurfewTime(key) } }
         pinField = findViewById(R.id.pinField)
         pinConfirmField = findViewById(R.id.pinConfirmField)
@@ -136,6 +147,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        inFront = true
         if (Bedtime.isLocked(this)) {
             settingsUnlocked = false
             launcherSection.visibility = View.GONE
@@ -158,6 +170,7 @@ class MainActivity : AppCompatActivity() {
     override fun onStop() {
         super.onStop()
         settingsUnlocked = false
+        launcherSection.removeCallbacks(retryLockHome)
         parentDialog?.dismiss()
     }
 
@@ -171,8 +184,46 @@ class MainActivity : AppCompatActivity() {
         launcherSection.visibility = if (showLauncher) View.VISIBLE else View.GONE
         settingsSection.visibility = if (showSettings) View.VISIBLE else View.GONE
 
+        // Keeps Parent settings and the unlock log out of the Recents preview.
+        if (showSettings) window.addFlags(LayoutParams.FLAG_SECURE) else window.clearFlags(LayoutParams.FLAG_SECURE)
+        if (showLauncher) lockHome() else unlockHome()
         if (showLauncher) renderLauncher()
         if (showSettings) renderSettings()
+    }
+
+    private var inFront = false
+    private val retryLockHome = Runnable { if (inFront && !settingsUnlocked) lockHome() }
+
+    override fun onPause() {
+        inFront = false
+        super.onPause()
+    }
+
+    private fun lockHome() {
+        launcherSection.removeCallbacks(retryLockHome)
+        if (KidLock.inSession(this)) {
+            // Done was pressed but Android has not ended the session yet (see KidLock.ensureSessionEnds).
+            // Taking over its lock here would hide that, so wait for it.
+            launcherSection.postDelayed(retryLockHome, 300)
+            return
+        }
+        if (!KidLock.locksHome(this) || !KidLock.dpm(this).isLockTaskPermitted(packageName)) return unlockHome()
+        KidLock.setHomeLocked(this, true)
+        if (KidLock.isLocked(this)) return
+        try {
+            startLockTask()
+        } catch (e: IllegalArgumentException) {
+            // Android refuses while another screen is still closing on top of this one.
+            launcherSection.postDelayed(retryLockHome, 300)
+        }
+    }
+
+    /** Parent settings needs the device open, for "Open an app" and Android's permission questions. */
+    private fun unlockHome() {
+        if (!KidLock.isLocked(this) || KidLock.inSession(this)) return
+        stopLockTask()
+        // Android can ignore that after KidLock's process has died (see KidLock.ensureSessionEnds).
+        launcherSection.postDelayed({ if (inFront && settingsUnlocked) KidLock.forceUnlock(this) }, 1000)
     }
 
     private fun renderLauncher() {
@@ -216,6 +267,9 @@ class MainActivity : AppCompatActivity() {
             if (ParentUnlock.isAvailable(this)) View.GONE else View.VISIBLE
         screenLockSwitch.isChecked = prefs.getBoolean(KidLock.KEY_SCREEN_LOCK, false)
         screenLockSwitch.isEnabled = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
+        hour24Switch.isChecked = Bedtime.uses24Hour(this)
+        photoSwitch.isEnabled = UnlockCamera.hasFrontCamera(this)
+        photoSwitch.isChecked = UnlockLog.photosEnabled(this) && UnlockCamera.hasPermission(this)
         when (KidLock.kidLevel(this)) {
             KidLevel.LITTLE -> levelLittle.isChecked = true
             KidLevel.BIG -> levelBig.isChecked = true
@@ -252,7 +306,7 @@ class MainActivity : AppCompatActivity() {
         parentDialog = TimePickerDialog(this, { _, hour, minute ->
             curfewTimes[key] = hour * 60 + minute
             renderCurfewTimes()
-        }, current / 60, current % 60, DateFormat.is24HourFormat(this)).apply { show() }
+        }, current / 60, current % 60, hour24Switch.isChecked).apply { show() }
     }
 
     /** Hides every view whose label does not contain [query]. */
@@ -306,6 +360,8 @@ class MainActivity : AppCompatActivity() {
                 .putBoolean(KidLock.KEY_POWER_EXIT, powerSwitch.isChecked)
                 .putBoolean(KidLock.KEY_SCREEN_LOCK, screenLockSwitch.isChecked)
                 .putBoolean(ParentUnlock.KEY_BIOMETRIC, biometricSwitch.isChecked)
+                .putBoolean(UnlockLog.KEY_PHOTOS, photoSwitch.isChecked && UnlockCamera.hasPermission(this))
+                .putBoolean(Bedtime.KEY_24_HOUR, hour24Switch.isChecked)
                 .putBoolean(Bedtime.KEY_ENABLED, curfewSwitch.isChecked)
                 .apply { curfewTimes.forEach { (key, minutes) -> putInt(key, minutes) } }
                 .putStringSet(KidLock.KEY_PACKAGES, HashSet(SettingsMerge.allowed(
@@ -376,7 +432,36 @@ class MainActivity : AppCompatActivity() {
 
     private fun toast(message: String) = Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
 
+    private fun showUnlockLog() {
+        if (!mayChangeSettings()) return
+        val entries = UnlockLog.entries(this)
+        val list = ListView(this).apply { adapter = UnlockLogAdapter(this@MainActivity, entries) }
+        list.setOnItemClickListener { _, _, position, _ ->
+            UnlockLogAdapter.photo(this, entries[position], full = true)?.let { photo ->
+                parentDialog?.dismiss()
+                val view = ImageView(this).apply { setImageBitmap(photo); adjustViewBounds = true }
+                parentDialog = AlertDialog.Builder(this).setView(view).setPositiveButton("Back") { _, _ -> showUnlockLog() }.show()
+                    .apply { window?.addFlags(LayoutParams.FLAG_SECURE) }
+            }
+        }
+        parentDialog = AlertDialog.Builder(this)
+            .setTitle("Unlocks in curfew hours, last 90 days")
+            .apply { if (entries.isEmpty()) setMessage("Nothing yet.") else setView(list) }
+            .setPositiveButton("Close", null)
+            .show()
+            .apply { window?.addFlags(LayoutParams.FLAG_SECURE) }
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == CAMERA_REQUEST && !UnlockCamera.hasPermission(this)) {
+            photoSwitch.isChecked = false
+            toast("KidLock needs the camera permission for photos")
+        }
+    }
+
     private companion object {
+        const val CAMERA_REQUEST = 1
         val CURFEW_BUTTONS = mapOf(
             Bedtime.KEY_SCHOOL_START to R.id.schoolStart,
             Bedtime.KEY_SCHOOL_END to R.id.schoolEnd,

@@ -48,7 +48,12 @@ class BedtimeActivity : AppCompatActivity() {
             return
         }
         findViewById<TextView>(R.id.untilText).text = "Apps open again at ${Bedtime.timeText(this, state.until)}."
-        if (!KidLock.inSession(this) && KidLock.dpm(this).isLockTaskPermitted(packageName)) {
+        findViewById<TextView>(R.id.logNotice).text = if (UnlockLog.photosEnabled(this) && UnlockCamera.hasPermission(this)) {
+            "Unlocking now is logged for parents, with a photo."
+        } else {
+            "Unlocking now is logged for parents."
+        }
+        if (!KidLock.isLocked(this) && KidLock.dpm(this).isLockTaskPermitted(packageName)) {
             KidLock.sessionCount++
             startLockTask()
         }
@@ -76,6 +81,7 @@ class BedtimeActivity : AppCompatActivity() {
         extraDialog = AlertDialog.Builder(this)
             .setTitle("Extra time")
             .setItems(choices.map { it.first }.toTypedArray()) { _, which ->
+                UnlockLog.record(this, "Gave: ${choices[which].first.lowercase()}", "", withPhoto = false)
                 Bedtime.grantExtra(this, choices[which].second)
             }
             .setNegativeButton("Cancel", null)
@@ -95,7 +101,7 @@ class BedtimeActivity : AppCompatActivity() {
 
     /** Android refuses to finish a task that is still locked, so wait for lock task mode to clear (up to 3 s). */
     private fun finishOnceUnlocked(attempt: Int) {
-        if (KidLock.inSession(this) && attempt < 30) {
+        if (KidLock.isLocked(this) && attempt < 30) {
             handler.postDelayed({ finishOnceUnlocked(attempt + 1) }, 100)
             return
         }
