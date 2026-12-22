@@ -27,6 +27,7 @@ import java.security.SecureRandom
 class KidLockApp : Application() {
     override fun onCreate() {
         super.onCreate()
+        ParentUnlock.setLockScreenWarning(this, null)
         // During a session, turning the screen off and on brings up the session screen (Back to app /
         // Done), so there is always a way to the PIN even when the app ignores Back. A Device Owner
         // is exempt from Android's background activity start limits, so this works from a receiver.
@@ -217,7 +218,9 @@ object KidLock {
             else -> emptySet()
         }
         val packages = allowed + context.packageName
-        dpm.setLockTaskPackages(admin, packages.toTypedArray())
+        // Only when it changes: on Android 14+ this call also resets the features set below, which would
+        // drop the lock screen for a moment.
+        if (packages != dpm.getLockTaskPackages(admin).toSet()) dpm.setLockTaskPackages(admin, packages.toTypedArray())
 
         setHomeScreen(context, prefs.getBoolean(KEY_HOME_SCREEN, false))
 
@@ -361,6 +364,11 @@ object KidLock {
         if (lockout > 0) editor.putLong(KEY_PIN_LOCKED_UNTIL, System.currentTimeMillis() + lockout)
         editor.apply()
         return false
+    }
+
+    /** [promptPin], unless [activity] has closed in the meantime. */
+    fun promptPinIfOpen(activity: Activity, title: String, onSuccess: () -> Unit) {
+        if (!activity.isFinishing && !activity.isDestroyed) promptPin(activity, title, onSuccess)
     }
 
     /** Shows a PIN prompt and runs [onSuccess] only when the PIN matches. */

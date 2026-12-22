@@ -10,7 +10,8 @@ import android.hardware.biometrics.BiometricManager
 import android.hardware.biometrics.BiometricPrompt
 import android.os.Build
 import android.os.CancellationSignal
-import android.os.SystemClock
+import android.os.Handler
+import android.os.Looper
 import androidx.annotation.RequiresApi
 import androidx.appcompat.app.AlertDialog
 
@@ -29,6 +30,8 @@ object ParentUnlock {
 
     /** How long the lock screen route waits. An unlock long after the request was not meant as an answer. */
     private const val SCREEN_LOCK_WAIT_MS = 60_000L
+    private const val UNLOCK_SETTLE_MS = 300L
+    private val LOCK_CHECKS_MS = listOf(0L, 300L, 1000L)
 
     fun isEnabled(context: Context) = KidLock.prefs(context).getBoolean(KEY_BIOMETRIC, false)
 
@@ -54,39 +57,62 @@ object ParentUnlock {
      * Waits for the parent to turn the screen off and open the lock screen again. KidLock cannot turn the
      * screen off itself: Android then insists on the PIN and refuses the face. While the switch is on,
      * applyPolicies keeps the lock screen active during sessions, so waking the device always shows it.
+     *
+     * The lock screen says what an unlock will do, so a child cannot start this and then ask a parent to
+     * "just unlock it". The device must really have been locked: with Extend Unlock it opens for anyone.
      */
     private fun promptScreenLock(activity: Activity, title: String, onSuccess: () -> Unit) {
-        val deadline = SystemClock.elapsedRealtime() + SCREEN_LOCK_WAIT_MS
-        var screenWentOff = false
+        val keyguard = activity.getSystemService(KeyguardManager::class.java)
+        val handler = Handler(Looper.getMainLooper())
+        var wasLocked = false
         val dialog = AlertDialog.Builder(activity)
             .setTitle(title)
             .setMessage("Press the power button to turn the screen off, press it again, and unlock with your face, fingerprint or screen lock PIN.")
             .setNeutralButton("Use PIN") { _, _ -> KidLock.promptPin(activity, title, onSuccess) }
             .setNegativeButton("Cancel", null)
             .create()
+        val checkLocked = Runnable { if (keyguard.isDeviceLocked) wasLocked = true }
+        val answer = Runnable {
+            val accepted = wasLocked && !keyguard.isDeviceLocked && !activity.isFinishing && !activity.isDestroyed
+            dialog.dismiss()
+            if (accepted) onSuccess() else KidLock.promptPinIfOpen(activity, title, onSuccess)
+        }
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
-                if (intent.action == Intent.ACTION_SCREEN_OFF) {
-                    screenWentOff = true
-                    return
+                when (intent.action) {
+                    // The lock can land a moment after the screen goes off, so look more than once.
+                    Intent.ACTION_SCREEN_OFF -> LOCK_CHECKS_MS.forEach { handler.postDelayed(checkLocked, it) }
+                    Intent.ACTION_SCREEN_ON -> checkLocked.run()
+                    // The lock screen was opened. Only the system can send this.
+                    Intent.ACTION_USER_PRESENT -> handler.postDelayed(answer, UNLOCK_SETTLE_MS)
                 }
-                // ACTION_USER_PRESENT: the lock screen was opened. Only the system can send it.
-                val accepted = screenWentOff && isAvailable(activity) &&
-                    SystemClock.elapsedRealtime() <= deadline && !activity.isFinishing && !activity.isDestroyed
-                dialog.dismiss()
-                if (accepted) onSuccess()
             }
         }
-        dialog.setOnDismissListener { activity.unregisterReceiver(receiver) }
-        activity.registerReceiver(receiver, IntentFilter(Intent.ACTION_SCREEN_OFF).apply { addAction(Intent.ACTION_USER_PRESENT) })
+        dialog.setOnDismissListener {
+            handler.removeCallbacksAndMessages(null)
+            activity.unregisterReceiver(receiver)
+            setLockScreenWarning(activity, null)
+        }
+        activity.registerReceiver(receiver, IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_USER_PRESENT)
+        })
+        handler.postDelayed({ dialog.dismiss() }, SCREEN_LOCK_WAIT_MS)
+        setLockScreenWarning(activity, "KidLock: unlocking now approves \"$title\"")
         dialog.show()
+    }
+
+    /** Shows [text] on the lock screen, or clears it. Also called at startup, in case KidLock died while waiting. */
+    fun setLockScreenWarning(context: Context, text: String?) {
+        if (KidLock.isDeviceOwner(context)) {
+            KidLock.dpm(context).setDeviceOwnerLockScreenInfo(KidLock.admin(context), text)
+        }
     }
 
     @RequiresApi(Build.VERSION_CODES.R)
     private fun promptBiometric(activity: Activity, title: String, onSuccess: () -> Unit) {
-        fun usePin() {
-            if (!activity.isFinishing && !activity.isDestroyed) KidLock.promptPin(activity, title, onSuccess)
-        }
+        fun usePin() = KidLock.promptPinIfOpen(activity, title, onSuccess)
         BiometricPrompt.Builder(activity)
             .setTitle(title)
             .setSubtitle("A parent's face or fingerprint")
