@@ -132,7 +132,7 @@ class LockActivity : AppCompatActivity() {
      */
     private fun setUpHoldForDone(view: TextView) {
         holdToActivate(view, DONE_HOLD_MS, "Hold for Done", "#2E2A44", "#6C63A8") {
-            KidLock.promptPin(this@LockActivity, "Enter PIN to unlock") {
+            ParentUnlock.prompt(this@LockActivity, "Parent unlock") {
                 KidLock.sessionEnding = true
                 ending = true
                 stopLockTask()
@@ -258,6 +258,10 @@ class LockActivity : AppCompatActivity() {
         super.onResume()
         // Done was confirmed: this screen is closing, so never start a new session from it.
         if (ending) return
+        if (Bedtime.isLocked(this)) {
+            BedtimeActivity.show(this)
+            return
+        }
         setUpSwitchButton()
         val am = getSystemService(ActivityManager::class.java)
         if (am.lockTaskModeState == ActivityManager.LOCK_TASK_MODE_NONE) {

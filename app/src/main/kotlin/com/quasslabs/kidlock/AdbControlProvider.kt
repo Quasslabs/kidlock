@@ -111,6 +111,8 @@ class AdbControlProvider : ContentProvider() {
             "adb_control=${KidLock.adbControl(context)}",
             "block_debugging=${prefs.getBoolean(KidLock.KEY_BLOCK_DEBUGGING, true)}",
             "debugging_blocked_now=${blocksDebugging(context) && KidLock.isDeviceOwner(context)}",
+            "curfew=${if (Bedtime.isEnabled(context)) "on" else "off"}",
+            "curfew_locked_now=${Bedtime.isLocked(context)}",
             "allowed=${KidLock.allowedPackages(context).sorted().joinToString(",")}",
         ).joinToString("; ")
     }

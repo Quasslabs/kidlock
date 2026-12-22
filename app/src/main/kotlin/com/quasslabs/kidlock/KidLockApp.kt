@@ -1,5 +1,6 @@
 package com.quasslabs.kidlock
 
+import android.Manifest
 import android.app.Activity
 import android.app.ActivityManager
 import android.app.Application
@@ -31,6 +32,10 @@ class KidLockApp : Application() {
         // is exempt from Android's background activity start limits, so this works from a receiver.
         registerReceiver(object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
+                if (Bedtime.isLocked(context)) {
+                    Bedtime.refresh(context)
+                    return
+                }
                 if (KidLock.inSession(context) && KidLock.prefs(context).getBoolean(KidLock.KEY_POWER_EXIT, true)) {
                     LockActivity.bringToFront(context)
                 }
@@ -72,6 +77,7 @@ object KidLock {
     const val KEY_HOME_SCREEN = "home_screen"
     const val KEY_POWER_EXIT = "power_exit"
     const val KEY_PAUSED = "paused"
+    const val KEY_SCREEN_LOCK = "screen_lock_in_session"
     private const val KEY_KID_LEVEL = "kid_level"
     const val KEY_PACKAGES = "packages"
 
@@ -160,7 +166,7 @@ object KidLock {
     @Synchronized
     fun setPaused(context: Context, paused: Boolean) {
         prefs(context).edit().putBoolean(KEY_PAUSED, paused).commit()
-        applyPolicies(context)
+        Bedtime.refresh(context) // also applies the policies
     }
 
     /** Every app with a home-screen icon, except KidLock itself, sorted by name. */
@@ -177,9 +183,13 @@ object KidLock {
             .sortedBy { it.label.lowercase() }
     }
 
-    /** Synchronized so a stale allowlist from one thread cannot land after a newer one. */
+    /**
+     * Synchronized so a stale allowlist from one thread cannot land after a newer one.
+     * With [keepRunningApps], a curfew that is just starting leaves the current allowlist in place, so
+     * the running app is not closed yet. It never adds an app back once curfew has removed it.
+     */
     @Synchronized
-    fun applyPolicies(context: Context) {
+    fun applyPolicies(context: Context, keepRunningApps: Boolean = false) {
         if (!isDeviceOwner(context)) return
         val dpm = dpm(context)
         val admin = admin(context)
@@ -200,8 +210,16 @@ object KidLock {
         setRestriction(dpm, admin, UserManager.DISALLOW_DEBUGGING_FEATURES, blockDebugging)
 
         // KidLock itself must be allowlisted so LockActivity can be the root of the locked task.
-        val packages = allowedPackages(context) + context.packageName
-        dpm.setLockTaskPackages(admin, packages.toTypedArray())
+        // During curfew nothing else is, which also makes Android close any allowed app still running.
+        val allowed = when {
+            !Bedtime.isLocked(context) -> allowedPackages(context)
+            keepRunningApps -> dpm.getLockTaskPackages(admin).toSet()
+            else -> emptySet()
+        }
+        val packages = allowed + context.packageName
+        // Only when it changes: on Android 14+ this call also resets the features set below, which would
+        // drop the lock screen for a moment.
+        if (packages != dpm.getLockTaskPackages(admin).toSet()) dpm.setLockTaskPackages(admin, packages.toTypedArray())
 
         setHomeScreen(context, prefs.getBoolean(KEY_HOME_SCREEN, false))
 
@@ -210,7 +228,23 @@ object KidLock {
         // screen, which freezes in lock task mode. The way out is the power button (see KidLockApp).
         // Must come after setLockTaskPackages: on Android 14+ that call resets the features to the default.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            dpm.setLockTaskFeatures(admin, DevicePolicyManager.LOCK_TASK_FEATURE_NONE)
+            // Without the keyguard feature, Android skips the device's screen lock during a session.
+            dpm.setLockTaskFeatures(
+                admin,
+                if (prefs.getBoolean(KEY_SCREEN_LOCK, false) || ParentUnlock.isEnabled(context)) {
+                    DevicePolicyManager.LOCK_TASK_FEATURE_KEYGUARD
+                } else {
+                    DevicePolicyManager.LOCK_TASK_FEATURE_NONE
+                },
+            )
+        }
+
+        // Android 13+ hides the "Bedtime in 5 minutes" message unless KidLock may post notifications.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && Bedtime.isEnabled(context)) {
+            dpm.setPermissionGrantState(
+                admin, context.packageName, Manifest.permission.POST_NOTIFICATIONS,
+                DevicePolicyManager.PERMISSION_GRANT_STATE_GRANTED,
+            )
         }
     }
 
@@ -229,7 +263,8 @@ object KidLock {
         val app = context.applicationContext
         val session = sessionCount
         mainHandler.postDelayed({
-            if (session == sessionCount && inSession(app)) forceEndSession(app)
+            // Curfew may have started since Done was pressed, and its lock has to stay.
+            if (session == sessionCount && inSession(app) && !Bedtime.isLocked(app)) forceEndSession(app)
         }, 1000)
     }
 
@@ -328,6 +363,11 @@ object KidLock {
         if (lockout > 0) editor.putLong(KEY_PIN_LOCKED_UNTIL, System.currentTimeMillis() + lockout)
         editor.apply()
         return false
+    }
+
+    /** [promptPin], unless [activity] has closed in the meantime. */
+    fun promptPinIfOpen(activity: Activity, title: String, onSuccess: () -> Unit) {
+        if (!activity.isFinishing && !activity.isDestroyed) promptPin(activity, title, onSuccess)
     }
 
     /** Shows a PIN prompt and runs [onSuccess] only when the PIN matches. */
