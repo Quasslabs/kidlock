@@ -53,7 +53,7 @@ class BedtimeActivity : AppCompatActivity() {
         } else {
             "Unlocking now is logged for parents."
         }
-        if (!KidLock.inSession(this) && KidLock.dpm(this).isLockTaskPermitted(packageName)) {
+        if (!KidLock.isLocked(this) && KidLock.dpm(this).isLockTaskPermitted(packageName)) {
             KidLock.sessionCount++
             startLockTask()
         }
@@ -101,7 +101,7 @@ class BedtimeActivity : AppCompatActivity() {
 
     /** Android refuses to finish a task that is still locked, so wait for lock task mode to clear (up to 3 s). */
     private fun finishOnceUnlocked(attempt: Int) {
-        if (KidLock.inSession(this) && attempt < 30) {
+        if (KidLock.isLocked(this) && attempt < 30) {
             handler.postDelayed({ finishOnceUnlocked(attempt + 1) }, 100)
             return
         }

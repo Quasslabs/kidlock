@@ -218,7 +218,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
-                android:text="KidLock is the home screen: Home always comes back here, and the notification shade is blocked. Turn off to use the phone normally." />
+                android:text="KidLock is the home screen: Home always comes back here, and only the allowed apps open. Turn off to use the device normally." />
 
             <TextView
                 android:layout_width="match_parent"
@@ -291,6 +291,13 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content" />
             </LinearLayout>
+
+            <androidx.appcompat.widget.SwitchCompat
+                android:id="@+id/hour24Switch"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="Show 24-hour times (20:00) instead of 8:00 PM. Takes effect after Apply." />
 
             <androidx.appcompat.widget.SwitchCompat
                 android:id="@+id/photoSwitch"

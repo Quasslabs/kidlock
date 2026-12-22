@@ -26,11 +26,18 @@ class UnlockLogTest {
     }
 
     @Test fun entriesAreKeptForNinetyDays() {
-        val now = 200 * day
+        val start = 21_000 * day // mid 2027
+        val now = start + 200 * day
         val (keep, old) = UnlockLog.expired(
-            listOf(90 * day, 91 * day, 110 * day, 110 * day - 1, 110 * day + 1).map { UnlockEntry(it, "", "", "") }, now)
-        assertEquals(listOf(110 * day, 110 * day + 1), keep.map { it.time })
-        assertEquals(listOf(90 * day, 91 * day, 110 * day - 1), old.map { it.time })
+            listOf(90 * day, 91 * day, 110 * day, 110 * day - 1, 110 * day + 1).map { UnlockEntry(start + it, "", "", "") }, now)
+        assertEquals(listOf(110 * day, 110 * day + 1), keep.map { it.time - start })
+        assertEquals(listOf(90 * day, 91 * day, 110 * day - 1), old.map { it.time - start })
+    }
+
+    @Test fun entriesMadeWhileTheClockWasResetAreKept() {
+        val (keep, old) = UnlockLog.expired(listOf(UnlockEntry(3 * day, "", "", "")), 21_000 * day)
+        assertEquals(1, keep.size)
+        assertEquals(0, old.size)
     }
 
     @Test fun aClockThatMovedBackNeverExpiresAnything() {

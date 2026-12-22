@@ -35,13 +35,29 @@ object UnlockCamera {
 
     fun hasFrontCamera(context: Context) = context.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_FRONT)
 
+    /** Photos still to take. Only touched on the handler's thread, one camera session at a time. */
+    private val waiting = ArrayDeque<File>()
+    private var busy = false
+
+    /** Call on [handler]'s thread. A photo asked for while another is being taken waits its turn. */
     fun capture(context: Context, target: File, handler: Handler) {
-        if (!hasPermission(context)) return
+        waiting.addLast(target)
+        if (!busy) next(context, handler)
+    }
+
+    private fun next(context: Context, handler: Handler) {
+        busy = false
+        val target = waiting.removeFirstOrNull() ?: return
+        if (!hasPermission(context)) return next(context, handler)
+        busy = true
         try {
             val rotation = context.getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY).rotation
-            Shot(context.getSystemService(CameraManager::class.java), target, handler, rotation * 90).start()
+            Shot(context.getSystemService(CameraManager::class.java), target, handler, rotation * 90) {
+                handler.post { next(context, handler) }
+            }.start()
         } catch (e: Exception) { // camera in use, disabled, or missing
             Log.w(TAG, "No photo", e)
+            if (busy) handler.post { next(context, handler) }
         }
     }
 
@@ -50,6 +66,7 @@ object UnlockCamera {
         private val target: File,
         private val handler: Handler,
         private val screenDegrees: Int,
+        private val onDone: () -> Unit,
     ) {
         private var orientation = 0
         private var camera: CameraDevice? = null
@@ -63,9 +80,9 @@ object UnlockCamera {
         fun start() {
             val id = manager.cameraIdList.firstOrNull {
                 manager.getCameraCharacteristics(it).get(CameraCharacteristics.LENS_FACING) == CameraCharacteristics.LENS_FACING_FRONT
-            } ?: return
+            } ?: return close()
             val info = manager.getCameraCharacteristics(id)
-            val sizes = info.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)?.getOutputSizes(ImageFormat.JPEG) ?: return
+            val sizes = info.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)?.getOutputSizes(ImageFormat.JPEG) ?: return close()
             val size = sizes.filter { it.width <= TARGET_WIDTH }.maxByOrNull { it.width * it.height } ?: sizes.last()
             // A front camera faces the other way, so the screen's rotation adds to the sensor's.
             orientation = ((info.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 0) + screenDegrees) % 360
@@ -98,9 +115,9 @@ object UnlockCamera {
                         close()
                     }
                 }, handler)
-            } catch (e: Exception) {
+            } catch (e: Exception) { // camera in use, disabled, or missing
+                Log.w(TAG, "No photo", e)
                 close()
-                throw e
             }
         }
 
@@ -141,12 +158,14 @@ object UnlockCamera {
         }
 
         private fun close() {
+            val first = !closed
             closed = true
             handler.removeCallbacks(timeout)
             camera?.close()
             reader?.close()
             preview?.release()
             texture?.release()
+            if (first) onDone()
         }
     }
 }

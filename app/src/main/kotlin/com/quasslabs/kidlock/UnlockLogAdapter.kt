@@ -13,8 +13,6 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import java.io.File
-import java.text.DateFormat
-import java.util.Date
 
 /** Rows of the unlock log: the photo, if there is one, then when and what. */
 class UnlockLogAdapter(private val context: Context, private val entries: List<UnlockEntry>) : BaseAdapter() {
@@ -32,9 +30,11 @@ class UnlockLogAdapter(private val context: Context, private val entries: List<U
             addView(TextView(context).apply { setPadding(pad, 0, 0, 0) })
         }
         val entry = entries[position]
-        (row.getChildAt(0) as ImageView).setImageBitmap(photo(context, entry, full = false))
-        val time = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(entry.time))
-        (row.getChildAt(1) as TextView).text = listOf(time, entry.what, entry.how).filter { it.isNotEmpty() }.joinToString("\n")
+        val photo = photo(context, entry, full = false)
+        (row.getChildAt(0) as ImageView).setImageBitmap(photo)
+        val missing = if (entry.photo.isNotEmpty() && photo == null) "Photo not taken" else ""
+        val time = Bedtime.dateTimeText(context, entry.time)
+        (row.getChildAt(1) as TextView).text = listOf(time, entry.what, entry.how, missing).filter { it.isNotEmpty() }.joinToString("\n")
         return row
     }
 

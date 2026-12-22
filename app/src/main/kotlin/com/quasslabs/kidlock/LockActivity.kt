@@ -263,8 +263,7 @@ class LockActivity : AppCompatActivity() {
             return
         }
         setUpSwitchButton()
-        val am = getSystemService(ActivityManager::class.java)
-        if (am.lockTaskModeState == ActivityManager.LOCK_TASK_MODE_NONE) {
+        if (!KidLock.inSession(this)) {
             if (!intent.hasExtra(EXTRA_PACKAGE)) {
                 // Opened by bringToFront() after the session already ended: never start a new one.
                 finish()
@@ -285,6 +284,7 @@ class LockActivity : AppCompatActivity() {
             }
             KidLock.sessionEnding = false
             KidLock.sessionCount++
+            KidLock.setHomeLocked(this, false)
             startLockTask()
         }
         if (!launched) {
