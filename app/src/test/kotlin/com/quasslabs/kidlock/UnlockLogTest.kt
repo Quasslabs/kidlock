@@ -40,6 +40,23 @@ class UnlockLogTest {
         assertEquals(0, old.size)
     }
 
+    @Test fun aClockJumpDuringTheWaitRemovesNothingNewer() {
+        val started = 21_000 * day
+        val entries = listOf(started - 91 * day, started - 90 * day, started - day).map { UnlockEntry(it, "", "", "") }
+        // The clock jumps a year ahead just before the wait ends, so every entry looks old by then.
+        val (keep, old) = UnlockLog.expiredAfterWait(entries, startedAt = started, now = started + 365 * day)
+        assertEquals(entries.drop(1), keep)
+        assertEquals(entries.take(1), old)
+    }
+
+    @Test fun aClockCorrectedDuringTheWaitUsesTheEarlierDate() {
+        val now = 21_000 * day
+        val entries = listOf(now - 91 * day, now - day).map { UnlockEntry(it, "", "", "") }
+        val (keep, old) = UnlockLog.expiredAfterWait(entries, startedAt = now + 365 * day, now = now)
+        assertEquals(entries.drop(1), keep)
+        assertEquals(entries.take(1), old)
+    }
+
     @Test fun waitingCountsOnlyRunningTime() {
         assertEquals(day + 5, UnlockLog.waited(day, lastElapsed = 100, elapsed = 105))
         // After a restart the running clock starts over, so what it shows is all new time.

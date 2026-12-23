@@ -289,9 +289,22 @@ object KidLock {
             if (session == sessionCount && inSession(app) && !Bedtime.isLocked(app)) {
                 forceEndSession(app)
                 // The home screen went away with the old process, so Android would show another launcher.
-                lockHomeIfOpen(app)
+                lockHomeOnceUnlocked(app, session, 0)
             }
         }, 1000)
+    }
+
+    /**
+     * Android can still be leaving lock task mode when [forceEndSession] returns, most of all on a slow
+     * device, and [lockHomeIfOpen] does nothing until it has. So wait for it, up to 3 s.
+     */
+    private fun lockHomeOnceUnlocked(app: Context, session: Int, attempt: Int) {
+        if (session != sessionCount) return
+        if (isLocked(app) && attempt < 30) {
+            mainHandler.postDelayed({ lockHomeOnceUnlocked(app, session, attempt + 1) }, 100)
+        } else {
+            lockHomeIfOpen(app)
+        }
     }
 
     /**

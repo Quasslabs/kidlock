@@ -1,6 +1,7 @@
 package com.quasslabs.kidlock
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.graphics.Bitmap
 import android.os.Handler
 import android.os.HandlerThread
@@ -39,6 +40,7 @@ object UnlockLog {
     private const val CONFIRM_MS = 7L * 24 * 60 * 60_000
     private const val KEY_WAITED = "log_expiry_waited"
     private const val KEY_WAIT_LAST = "log_expiry_last_look"
+    private const val KEY_WAIT_STARTED = "log_expiry_started"
     private const val TAG = "UnlockLog"
     private const val FOLDER = "unlocks"
     private const val LOG_FILE = "log.tsv"
@@ -53,6 +55,12 @@ object UnlockLog {
     /** Splits entries into those to keep and those older than 90 days. */
     fun expired(entries: List<UnlockEntry>, now: Long): Pair<List<UnlockEntry>, List<UnlockEntry>> =
         entries.partition { it.time < CLOCK_FLOOR_MS || now - it.time <= KEEP_MS }
+
+    /**
+     * What a finished wait may remove: only entries that were already too old when it began. One that looks
+     * old only since then, for example because the clock jumped ahead near the end, needs a wait of its own.
+     */
+    fun expiredAfterWait(entries: List<UnlockEntry>, startedAt: Long, now: Long) = expired(entries, minOf(startedAt, now))
 
     /**
      * Time the device has really run since entries first looked expired: [waited] so far, plus what passed
@@ -146,27 +154,31 @@ object UnlockLog {
         }
     }
 
+    private fun endWait(prefs: SharedPreferences) =
+        prefs.edit().remove(KEY_WAITED).remove(KEY_WAIT_LAST).remove(KEY_WAIT_STARTED).apply()
+
     @Synchronized
     private fun removeExpired(context: Context, now: Long) {
-        val (keep, old) = expired(read(context), now)
+        val entries = read(context)
         val prefs = KidLock.prefs(context)
-        if (old.isEmpty()) {
-            if (prefs.contains(KEY_WAITED)) prefs.edit().remove(KEY_WAITED).remove(KEY_WAIT_LAST).apply()
+        if (expired(entries, now).second.isEmpty()) {
+            if (prefs.contains(KEY_WAITED)) endWait(prefs)
             return
         }
         // Setting the clock ahead makes every entry look old. Only a further week of running time, which
         // nobody can set, removes them; by then a wrong clock has been noticed or corrected.
         val elapsed = SystemClock.elapsedRealtime()
-        val waited = if (prefs.contains(KEY_WAITED)) {
-            waited(prefs.getLong(KEY_WAITED, 0), prefs.getLong(KEY_WAIT_LAST, 0), elapsed)
-        } else {
-            0
-        }
+        // A wait begun by an older version has no start date, so it begins again.
+        val waiting = prefs.contains(KEY_WAITED) && prefs.contains(KEY_WAIT_STARTED)
+        val startedAt = if (waiting) prefs.getLong(KEY_WAIT_STARTED, now) else now
+        val waited = if (waiting) waited(prefs.getLong(KEY_WAITED, 0), prefs.getLong(KEY_WAIT_LAST, 0), elapsed) else 0
         if (waited < CONFIRM_MS) {
-            prefs.edit().putLong(KEY_WAITED, waited).putLong(KEY_WAIT_LAST, elapsed).apply()
+            prefs.edit().putLong(KEY_WAITED, waited).putLong(KEY_WAIT_LAST, elapsed).putLong(KEY_WAIT_STARTED, startedAt).apply()
             return
         }
-        prefs.edit().remove(KEY_WAITED).remove(KEY_WAIT_LAST).apply()
+        endWait(prefs)
+        val (keep, old) = expiredAfterWait(entries, startedAt, now)
+        if (old.isEmpty()) return
         val file = file(context)
         val out = file.startWrite()
         try {
