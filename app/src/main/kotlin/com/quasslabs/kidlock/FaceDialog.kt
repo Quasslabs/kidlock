@@ -71,7 +71,9 @@ object FaceDialog {
         val enrollment = FaceEnrollment()
         var before = enrollment.want
         var straight: Bitmap? = null
-        show(activity, "Saving $name", "Starting the camera...", null, onUnavailable, onEnded = {}) { window, now, picture, frame ->
+        show(activity, "Saving $name", "Starting the camera...", null, onUnavailable, onEnded = {}) { window, now, picture, found ->
+            // Someone nearer at the edge must not be saved without anyone seeing them on the screen.
+            val frame = found?.takeIf { OvalPicture.shows(picture, it) }
             // The parent confirms this picture later, so it shows the face from the front.
             if (frame != null && enrollment.want == FaceEnrollment.Want.STRAIGHT) straight = picture
             val samples = enrollment.onFrame(now, frame)
@@ -82,7 +84,7 @@ object FaceDialog {
                     window.close()
                     onDone(samples, straight ?: picture)
                 }
-                frame == null -> window.say(CANNOT_SEE)
+                frame == null -> window.say(if (found == null) CANNOT_SEE else "Put your face in the middle of the oval")
                 else -> {
                     val want = enrollment.want
                     if (want != before) window.sounds.ding()

@@ -72,7 +72,7 @@ This is the right choice if all you want is "stay in this one app for a while."
 ### Fine-tuning
 
 - **USB debugging:** **Block developer options** in Parent settings is on by default in both modes. Turn it off to install updates, and back on afterwards: while it is off, anyone with a computer and a USB cable can end a session without the PIN.
-- **Outside installs:** **Block app installs from outside the Play Store** in Parent settings is on by default in both modes. It stops apps and downloaded files from installing other apps. The Play Store still works. Turn it off while you install something else yourself, and back on afterwards.
+- **Outside installs:** **Block apps and downloaded files from installing other apps** in Parent settings is on by default in both modes. The Play Store still works, and so can another app store that the device's maker built in with its own install rights. Turn it off while you install something else yourself, and back on afterwards.
 - **ADB control:** off by default. When on, a computer connected over ADB can change the allowed apps and these settings without the parent screen (see [ADB control](#adb-control)), and USB debugging stays allowed whatever **Block developer options** says. Use it on a device you also use for testing, or one you manage from a computer.
 - **Fewer protections:** the anti-tamper set lives in `BASE_RESTRICTIONS` in `KidLockApp.kt`. Removing entries is possible, but without the factory reset block the child can wipe the phone and remove KidLock entirely.
 
@@ -219,7 +219,7 @@ KidLock can recognize a parent by itself, so nobody has to type a PIN in front o
 - **One turn is enough for a parent.** Each refused try adds one, up to three, until someone unlocks.
 - **A face opens Parent settings, but not every change in them.** Changing faces or the PIN, pausing, removing Device Owner, changing curfew times, and switching off curfew, the home screen, the debugging block or the install block still take the PIN. So does turning on ADB control or the device's own unlock.
 - **Refused tries lock the face check** like wrong PINs do, and stopping a check after showing a face counts as one: after 5, for 30 seconds, doubling up to an hour. The PIN still works. During curfew hours, refused tries go into the [unlock log](#unlock-log).
-- **It is not a bank vault.** An ordinary camera sees no depth. A video of a parent turning to the right side has an even chance on the first try after each unlock, and less on the tries after that. Someone quick with several such videos, a photo curled into a tube, a mask, or an identical twin may get through. Do not let a child film you unlocking. It also needs some light.
+- **It is not a bank vault.** An ordinary camera sees no depth. A video of a parent turning to the right side has an even chance on the first try after each unlock, and less on the tries after that. Someone quick with several such videos, several photos of a parent from different angles, a photo curled into a tube, a mask, or an identical twin may get through. Do not let a child film you unlocking. It also needs some light.
 - **Faces stay on the device,** as lists of numbers rather than photos, in the app's private storage. **Remove a face** deletes them. KidLock has no network code, so they cannot be sent anywhere.
 
 The faces are compared on the device by two models that ship inside the app (see [Third-party parts](#third-party-parts)), which make KidLock much bigger than it was.

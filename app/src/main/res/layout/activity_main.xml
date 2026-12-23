@@ -168,7 +168,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
-                android:text="Block app installs from outside the Play Store (the Play Store keeps working)" />
+                android:text="Block apps and downloaded files from installing other apps (the Play Store keeps working)" />
 
             <androidx.appcompat.widget.SwitchCompat
                 android:id="@+id/adbSwitch"

@@ -9,6 +9,7 @@ import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Shader
 import android.view.View
+import kotlin.math.abs
 
 /** Shows the middle of a camera picture in an upright oval, so it is clear where the face goes. */
 class OvalPicture(context: Context) : View(context) {
@@ -35,8 +36,12 @@ class OvalPicture(context: Context) : View(context) {
         canvas.drawOval(oval, paint)
     }
 
-    private companion object {
+    companion object {
         /** Width divided by height, about that of a face with some room around it. */
-        const val SHAPE = 0.78f
+        private const val SHAPE = 0.78f
+
+        /** Whether the middle of the face is in the part of a wide picture that the oval shows. */
+        fun shows(picture: Bitmap, frame: FaceFrame) =
+            abs(frame.x - picture.width / 2f) < picture.height * SHAPE / 2
     }
 }
