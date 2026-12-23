@@ -87,6 +87,7 @@ object KidLock {
     private const val KEY_PIN_LOCKED_UNTIL = "pin_locked_until"
     private const val KEY_MODE = "mode"
     const val KEY_BLOCK_DEBUGGING = "block_debugging"
+    const val KEY_BLOCK_INSTALLS = "block_outside_installs"
     const val KEY_ADB_CONTROL = "adb_control"
     const val KEY_HOME_SCREEN = "home_screen"
     const val KEY_POWER_EXIT = "power_exit"
@@ -116,7 +117,11 @@ object KidLock {
     }
 
     /** Every restriction KidLock may set, for pausing and for removing Device Owner. */
-    private val ALL_RESTRICTIONS = BASE_RESTRICTIONS + TOTAL_RESTRICTIONS + UserManager.DISALLOW_DEBUGGING_FEATURES
+    private val ALL_RESTRICTIONS = BASE_RESTRICTIONS + TOTAL_RESTRICTIONS +
+        UserManager.DISALLOW_DEBUGGING_FEATURES + UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES
+
+    /** Whether apps may only come from an app store or a computer, not from a downloaded file or another app. */
+    fun blocksInstalls(context: Context) = prefs(context).getBoolean(KEY_BLOCK_INSTALLS, true)
 
     fun prefs(context: Context): SharedPreferences =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -224,6 +229,7 @@ object KidLock {
         TOTAL_RESTRICTIONS.forEach { setRestriction(dpm, admin, it, total) }
         val blockDebugging = prefs.getBoolean(KEY_BLOCK_DEBUGGING, true) && !adbControl(context)
         setRestriction(dpm, admin, UserManager.DISALLOW_DEBUGGING_FEATURES, blockDebugging)
+        setRestriction(dpm, admin, UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES, blocksInstalls(context))
 
         // KidLock itself must be allowlisted so LockActivity can be the root of the locked task.
         // During curfew nothing else is, which also makes Android close any allowed app still running.

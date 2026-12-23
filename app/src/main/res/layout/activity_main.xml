@@ -164,6 +164,13 @@
                 android:text="Block developer options and USB debugging (turn off before installing updates)" />
 
             <androidx.appcompat.widget.SwitchCompat
+                android:id="@+id/installSwitch"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="Block app installs from outside the Play Store (the Play Store keeps working)" />
+
+            <androidx.appcompat.widget.SwitchCompat
                 android:id="@+id/adbSwitch"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"

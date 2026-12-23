@@ -84,8 +84,8 @@ class FaceFrame(val turn: Float, val x: Float, val y: Float, val size: Float, va
 /**
  * Decides whether a parent is really in front of the camera: look straight, then turn the head to a side
  * picked at random and back, [turns] times. Only the next side is ever shown, and each turn has a short limit,
- * so there is little time to find the right piece of a video. A turn counts only when the head was also seen
- * partway, so flicking from a front photo to a side photo does not. After the first match nothing starts
+ * so there is little time to find the right piece of a video. A turn counts only when the head was seen moving
+ * in it, so flicking from a front photo to a side photo does not. After the first match nothing starts
  * over: a wrong turn, a swapped face or a pause is a refused try.
  */
 class FaceCheck(
@@ -111,7 +111,8 @@ class FaceCheck(
     private var stepStarted = startedAt
     private var streak = 0
     private var turned = 0
-    private var partway = false
+    private var leastTurn = Float.MAX_VALUE
+    private var mostTurn = 0f
     private var last: FaceFrame? = null
     private var lastSeen = startedAt
 
@@ -144,11 +145,10 @@ class FaceCheck(
         }
         val towards = if (step == Step.TURN_LEFT) frame.turn else -frame.turn
         if (towards <= -TURNED) return go(Step.FAILED, now) // the wrong way
-        if (towards < TURNED) {
-            partway = towards >= PARTWAY || (partway && towards > 0)
-            return step
-        }
-        if (!same || !partway) return step
+        if (towards < MOVING) return step
+        leastTurn = minOf(leastTurn, towards)
+        mostTurn = maxOf(mostTurn, towards)
+        if (!same || towards < TURNED || mostTurn - leastTurn < MOTION) return step
         turned++
         return go(Step.LOOK_AGAIN, now)
     }
@@ -176,14 +176,20 @@ class FaceCheck(
         step = next
         stepStarted = now
         streak = 0
-        partway = false
+        leastTurn = Float.MAX_VALUE
+        mostTurn = 0f
         return next
     }
 
     companion object {
         const val STRAIGHT = 0.16f
-        const val TURNED = 0.30f
-        const val PARTWAY = 0.08f
+
+        /** People turn to 0.6 or more when asked. A photo curled into a tube reached 0.36. */
+        const val TURNED = 0.40f
+
+        /** From here on the head is on its way. A photo held still keeps one value; a head passes through many. */
+        private const val MOVING = 0.18f
+        private const val MOTION = 0.07f
         const val MOST_TURNS = 3
 
         /** One turn for a parent, and one more after each refused try. */

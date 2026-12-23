@@ -10,6 +10,7 @@ import android.text.Editable
 import android.text.InputType
 import android.text.TextWatcher
 import android.view.View
+import android.view.ViewGroup
 import android.view.WindowManager.LayoutParams
 import android.widget.Button
 import android.widget.CheckBox
@@ -47,6 +48,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var modeTotal: RadioButton
     private lateinit var modeLight: RadioButton
     private lateinit var debugSwitch: SwitchCompat
+    private lateinit var installSwitch: SwitchCompat
     private lateinit var adbSwitch: SwitchCompat
     private lateinit var homeSwitch: SwitchCompat
     private lateinit var powerSwitch: SwitchCompat
@@ -97,6 +99,7 @@ class MainActivity : AppCompatActivity() {
         modeTotal = findViewById(R.id.modeTotal)
         modeLight = findViewById(R.id.modeLight)
         debugSwitch = findViewById(R.id.debugSwitch)
+        installSwitch = findViewById(R.id.installSwitch)
         adbSwitch = findViewById(R.id.adbSwitch)
         // While ADB control is on, the debugging block is not enforced, so its switch is greyed out.
         adbSwitch.setOnCheckedChangeListener { _, checked -> debugSwitch.isEnabled = !checked }
@@ -150,7 +153,10 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         })
-        findViewById<Button>(R.id.removeOwnerButton).setOnClickListener { withPin { confirmRemoveOwner() } }
+        findViewById<Button>(R.id.removeOwnerButton).setOnClickListener {
+            // Without a PIN there is nothing to protect yet, and setup must stay easy to undo.
+            if (KidLock.hasPin(this)) withPin { confirmRemoveOwner() } else confirmRemoveOwner()
+        }
     }
 
     override fun onResume() {
@@ -258,6 +264,7 @@ class MainActivity : AppCompatActivity() {
         shownBlockDebugging = prefs.getBoolean(KidLock.KEY_BLOCK_DEBUGGING, true)
         shownAdbControl = KidLock.adbControl(this)
         debugSwitch.isChecked = shownBlockDebugging
+        installSwitch.isChecked = KidLock.blocksInstalls(this)
         adbSwitch.isChecked = shownAdbControl
         debugSwitch.isEnabled = !shownAdbControl
         homeSwitch.isChecked = KidLock.isHomeScreen(this)
@@ -346,10 +353,16 @@ class MainActivity : AppCompatActivity() {
             pin != confirm -> return toast("PINs do not match")
         }
 
-        val weakens = pin.isNotEmpty() || (adbSwitch.isChecked && !KidLock.adbControl(this)) ||
+        val hours = Curfew.Schedule(
+            schoolNight = Curfew.Hours(curfewTimes.getValue(Bedtime.KEY_SCHOOL_START), curfewTimes.getValue(Bedtime.KEY_SCHOOL_END)),
+            weekend = Curfew.Hours(curfewTimes.getValue(Bedtime.KEY_WEEKEND_START), curfewTimes.getValue(Bedtime.KEY_WEEKEND_END)),
+        )
+        // Any change of hours counts, because the same start and end time means no curfew at all.
+        val movesCurfew = Bedtime.isEnabled(this) && hours != Bedtime.schedule(this)
+        val weakens = movesCurfew || pin.isNotEmpty() || (adbSwitch.isChecked && !KidLock.adbControl(this)) ||
             (biometricSwitch.isChecked && !ParentUnlock.isEnabled(this)) ||
             (!debugSwitch.isChecked && shownBlockDebugging) || (!curfewSwitch.isChecked && Bedtime.isEnabled(this)) ||
-            (!homeSwitch.isChecked && KidLock.isHomeScreen(this))
+            (!homeSwitch.isChecked && KidLock.isHomeScreen(this)) || (!installSwitch.isChecked && KidLock.blocksInstalls(this))
         if (weakens && KidLock.hasPin(this) && !openedWithPin) return withPin { apply() }
         if (pin.isNotEmpty()) KidLock.setPin(this, pin)
         KidLock.setMode(this, if (modeLight.isChecked) Mode.LIGHT else Mode.TOTAL)
@@ -369,6 +382,7 @@ class MainActivity : AppCompatActivity() {
             prefs.edit()
                 .putBoolean(KidLock.KEY_BLOCK_DEBUGGING, SettingsMerge.switch(
                     shownBlockDebugging, debugSwitch.isChecked, prefs.getBoolean(KidLock.KEY_BLOCK_DEBUGGING, true)))
+                .putBoolean(KidLock.KEY_BLOCK_INSTALLS, installSwitch.isChecked)
                 .putBoolean(KidLock.KEY_ADB_CONTROL, SettingsMerge.switch(
                     shownAdbControl, adbSwitch.isChecked, KidLock.adbControl(this)))
                 .putBoolean(KidLock.KEY_HOME_SCREEN, homeSwitch.isChecked)
@@ -514,7 +528,10 @@ class MainActivity : AppCompatActivity() {
                 "\n\nThis face is a lot like ${alike?.name}'s. Test both: the parent may have to use the PIN more often."
             else -> ""
         }
-        val view = ImageView(this).apply { setImageBitmap(picture); adjustViewBounds = true }
+        val view = LinearLayout(this).apply {
+            val height = (resources.displayMetrics.heightPixels * 0.4f).toInt()
+            addView(OvalPicture(context).also { it.picture = picture }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, height))
+        }
         parentDialog = AlertDialog.Builder(this)
             .setTitle("Save this face?")
             .setMessage("$name: ${roleText(role)}.$note")

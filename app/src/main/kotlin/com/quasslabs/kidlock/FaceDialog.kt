@@ -2,11 +2,9 @@ package com.quasslabs.kidlock
 
 import android.content.Context
 import android.graphics.Bitmap
-import android.util.Log
 import android.view.Gravity
 import android.view.ViewGroup
 import android.view.WindowManager
-import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
@@ -17,7 +15,6 @@ import java.security.SecureRandom
 
 /** The camera window used to check a parent's face and to save a new one. */
 object FaceDialog {
-    private const val TAG = "FaceDialog"
     private const val LOOK = "Look straight at the tablet"
     private const val TURN_LEFT = "←  Turn your head left"
     private const val TURN_RIGHT = "Turn your head right  →"
@@ -49,8 +46,6 @@ object FaceDialog {
             // The clock starts with the first picture, because loading the models can take a while.
             val running = check ?: FaceCheck(saved, now, turns) { random.nextBoolean() }.also { check = it }
             val step = running.onFrame(now, frame)
-            // For setting the thresholds on a real device. Holds no face data.
-            Log.d(TAG, "$step turn=${frame?.turn} score=${frame?.let { f -> saved.joinToString { "%.2f".format(FaceMatch.score(f.face, it)) } }}")
             when (step) {
                 FaceCheck.Step.LOOK -> if (frame == null) window.say(CANNOT_SEE) else window.ask(LOOK, "Look at the tablet")
                 FaceCheck.Step.LOOK_AGAIN -> {
@@ -75,14 +70,17 @@ object FaceDialog {
     fun enroll(activity: AppCompatActivity, name: String, onDone: (samples: List<FloatArray>, picture: Bitmap) -> Unit, onUnavailable: () -> Unit) {
         val enrollment = FaceEnrollment()
         var before = enrollment.want
+        var straight: Bitmap? = null
         show(activity, "Saving $name", "Starting the camera...", null, onUnavailable, onEnded = {}) { window, now, picture, frame ->
+            // The parent confirms this picture later, so it shows the face from the front.
+            if (frame != null && enrollment.want == FaceEnrollment.Want.STRAIGHT) straight = picture
             val samples = enrollment.onFrame(now, frame)
             when {
                 samples != null -> {
                     window.sounds.ding()
                     window.sounds.ask("Done", beeping = false)
                     window.close()
-                    onDone(samples, picture)
+                    onDone(samples, straight ?: picture)
                 }
                 frame == null -> window.say(CANNOT_SEE)
                 else -> {
@@ -124,7 +122,7 @@ object FaceDialog {
         onPicture: (window: Window, now: Long, picture: Bitmap, frame: FaceFrame?) -> Unit,
     ) {
         val density = activity.resources.displayMetrics.density
-        val preview = ImageView(activity).apply { adjustViewBounds = true }
+        val preview = OvalPicture(activity)
         val message = TextView(activity).apply {
             text = firstMessage
             textSize = 20f
@@ -150,7 +148,7 @@ object FaceDialog {
         val camera = FaceCamera(activity, object : FaceCamera.Listener {
             override fun onPicture(now: Long, picture: Bitmap, frame: FaceFrame?) {
                 if (ended) return
-                preview.setImageBitmap(picture)
+                preview.picture = picture
                 onPicture(window, now, picture, frame)
             }
 

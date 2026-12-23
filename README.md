@@ -72,6 +72,7 @@ This is the right choice if all you want is "stay in this one app for a while."
 ### Fine-tuning
 
 - **USB debugging:** **Block developer options** in Parent settings is on by default in both modes. Turn it off to install updates, and back on afterwards: while it is off, anyone with a computer and a USB cable can end a session without the PIN.
+- **Outside installs:** **Block app installs from outside the Play Store** in Parent settings is on by default in both modes. It stops apps and downloaded files from installing other apps. The Play Store still works. Turn it off while you install something else yourself, and back on afterwards.
 - **ADB control:** off by default. When on, a computer connected over ADB can change the allowed apps and these settings without the parent screen (see [ADB control](#adb-control)), and USB debugging stays allowed whatever **Block developer options** says. Use it on a device you also use for testing, or one you manage from a computer.
 - **Fewer protections:** the anti-tamper set lives in `BASE_RESTRICTIONS` in `KidLockApp.kt`. Removing entries is possible, but without the factory reset block the child can wipe the phone and remove KidLock entirely.
 
@@ -214,11 +215,11 @@ Curfew keeps a log of every parent unlock, every extra time given, and every wro
 KidLock can recognize a parent by itself, so nobody has to type a PIN in front of a child. Under **Parent unlock** in Parent settings, tap **Add a face**, enter a name, pick **Parent**, and look at the camera for a few seconds. Add as many parents as you like. From then on, Parent unlock, Hold for Done, and Parent settings open the camera. The parent looks at the tablet, turns their head to the side the arrow shows, and looks back. A voice says which side, beeps ask for the turn, and a ding confirms it. **Use PIN** is always there as well.
 
 - **Kids can be saved too,** as **Kid**. Their faces never unlock anything. Saving them helps KidLock refuse a child who looks like a parent, so do it if any of them does.
-- **The side is random,** each turn has four seconds, and a wrong turn, a second face, or a pause ends the check. Tilting or rotating a flat photo does not count as a turn, and neither does flicking from a front photo to a side photo.
+- **The side is random,** each turn has four seconds, and a wrong turn, a second face, or a pause ends the check. Tilting or rotating a flat photo does not count as a turn, and neither does flicking from a front photo to a side photo: the head has to be seen moving.
 - **One turn is enough for a parent.** Each refused try adds one, up to three, until someone unlocks.
-- **A face opens Parent settings, but not every change in them.** Changing faces or the PIN, pausing, removing Device Owner, and switching off curfew, the home screen or the debugging block still take the PIN. So does turning on ADB control or the device's own unlock.
+- **A face opens Parent settings, but not every change in them.** Changing faces or the PIN, pausing, removing Device Owner, changing curfew times, and switching off curfew, the home screen, the debugging block or the install block still take the PIN. So does turning on ADB control or the device's own unlock.
 - **Refused tries lock the face check** like wrong PINs do, and stopping a check after showing a face counts as one: after 5, for 30 seconds, doubling up to an hour. The PIN still works. During curfew hours, refused tries go into the [unlock log](#unlock-log).
-- **It is not a bank vault.** An ordinary camera sees no depth. A video of a parent turning to the right side has an even chance on the first try and less after that. Someone quick with several such videos, a photo curled into a tube, a mask, or an identical twin may get through. Do not let a child film you unlocking. It also needs some light.
+- **It is not a bank vault.** An ordinary camera sees no depth. A video of a parent turning to the right side has an even chance on the first try after each unlock, and less on the tries after that. Someone quick with several such videos, a photo curled into a tube, a mask, or an identical twin may get through. Do not let a child film you unlocking. It also needs some light.
 - **Faces stay on the device,** as lists of numbers rather than photos, in the app's private storage. **Remove a face** deletes them. KidLock has no network code, so they cannot be sent anywhere.
 
 The faces are compared on the device by two models that ship inside the app (see [Third-party parts](#third-party-parts)), which make KidLock much bigger than it was.
@@ -265,7 +266,7 @@ Face unlock that relies on an ordinary camera can also be fooled by a photo or a
 | `BedtimeActivity` | The bedtime screen. A locked task of its own; while curfew is on, KidLock is the only app in the lock task allowlist. |
 | `ParentUnlock.kt` | Asks for a parent: the face check, else the device's own unlock, else the PIN. |
 | `FaceMatch.kt` | The rules of the face check, as plain, unit-tested code: who counts as a parent, and the look, turn, look steps. |
-| `FaceEngine.kt`, `FaceCamera.kt`, `FaceDialog.kt` | The face models, the camera, and the window that shows them. |
+| `FaceEngine.kt`, `FaceCamera.kt`, `FaceDialog.kt`, `OvalPicture.kt` | The face models, the camera, and the window that shows them. |
 | `BootReceiver` | Re-applies the saved policy and the curfew after a reboot, an update, or a clock change. |
 
 Policy calls:
@@ -274,7 +275,7 @@ Policy calls:
 - No power menu, Home, or Recents in a session: `setLockTaskFeatures(admin, LOCK_TASK_FEATURE_NONE)` (or `LOCK_TASK_FEATURE_KEYGUARD` when the screen lock is asked for during a session), called after `setLockTaskPackages` because on Android 14+ that call resets the features
 - Both modes: `DISALLOW_FACTORY_RESET`, `DISALLOW_SAFE_BOOT`, `DISALLOW_ADD_USER`, `DISALLOW_CONFIG_DATE_TIME` (the PIN lockout relies on the clock)
 - Total lockdown adds: `DISALLOW_OUTGOING_CALLS`, `DISALLOW_SMS`, `DISALLOW_CONFIG_MOBILE_NETWORKS`, and `DISALLOW_SIM_GLOBALLY` on Android 15+
-- On by default, switchable: `DISALLOW_DEBUGGING_FEATURES`
+- On by default, switchable: `DISALLOW_DEBUGGING_FEATURES`, `DISALLOW_INSTALL_UNKNOWN_SOURCES`
 
 ## Limitations worth knowing
 

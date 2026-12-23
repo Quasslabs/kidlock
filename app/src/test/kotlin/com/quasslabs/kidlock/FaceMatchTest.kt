@@ -98,11 +98,23 @@ class FaceMatchTest {
 
     @Test fun flickingToASidePhotoIsNotATurn() = Run(true).run {
         feed(0f, times = 3)
-        assertEquals(Step.TURN_LEFT, feed(0.4f, times = 3))
-        assertEquals("nor is flicking back and forth", Step.TURN_LEFT, feed(0f).let { feed(0.4f) })
-        feed(0f)
-        feed(0.2f)
-        assertEquals("a real turn still counts", Step.LOOK_AGAIN, feed(0.4f))
+        assertEquals(Step.TURN_LEFT, feed(0.6f, times = 3))
+        assertEquals("a shaking hand changes nothing", Step.TURN_LEFT, feed(0.63f))
+        assertEquals("nor does flicking back and forth", Step.TURN_LEFT, feed(0f).let { feed(0.6f) })
+        assertEquals("a head that keeps moving counts", Step.LOOK_AGAIN, feed(0.7f))
+    }
+
+    @Test fun fastTurnsLikeTheOnesRecordedOnATabletPass() = Run(true, false, true).run {
+        // Turn values from a real parent on a slow tablet: some turns skip every angle in between.
+        for (turn in listOf(0.01f, 0.05f, 0.09f)) feed(turn)
+        assertEquals(Step.LOOK_AGAIN, listOf(0.12f, 0.09f, 0.38f, 0.58f).map { feed(it) }.last())
+        feed(0.68f)
+        assertEquals(Step.TURN_RIGHT, feed(0.13f))
+        assertEquals(Step.TURN_RIGHT, feed(-0.66f))
+        assertEquals(Step.LOOK_AGAIN, feed(-0.44f))
+        assertEquals(Step.TURN_LEFT, feed(-0.09f))
+        assertEquals(Step.LOOK_AGAIN, listOf(0.59f, 0.60f, 0.66f).map { feed(it) }.last())
+        assertEquals(Step.PASSED, feed(0.08f))
     }
 
     @Test fun nobodyElseCanDoTheTurnOrTheReturn() {
