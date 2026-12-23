@@ -7,11 +7,11 @@ An Android Device Owner app that turns a spare phone into a locked-down device f
 1. **Pins approved apps** (any installed app you tick, such as YouTube Kids or Netflix) in lock task mode, so the child cannot leave the app. Holding **Done** for a few seconds, then entering the PIN, ends the session.
 2. **Takes away the phone part of the phone**, in **Total lockdown** mode: no calls, no texts, no SIM. Wi-Fi keeps working, because the streaming apps need it.
 
-It can also set a [curfew](#curfew), and accept a parent's [face or fingerprint](#parent-face-or-fingerprint) instead of the PIN.
+It can also set a [curfew](#curfew), and recognize a parent's [face](#face-check) instead of asking for the PIN.
 
-Kotlin, standard Views, `androidx.appcompat` only. No network code, no analytics. minSdk 26, targetSdk 34.
+Kotlin, standard Views, `androidx.appcompat`, and OpenCV for the face check. No network code, no analytics. minSdk 26, targetSdk 34.
 
-**Privacy:** KidLock has no network code; nothing leaves the phone. It does not request the internet permission, sends no data anywhere, and keeps its settings, the salted PIN hash and the unlock log in the app's private storage on the device. The optional face or fingerprint unlock is Android's own check: KidLock asks Android whether the unlock worked and gets a yes or no. It never sees that face or fingerprint. The camera is used only for the optional [unlock log](#unlock-log) photos, which stay on the device too.
+**Privacy:** KidLock has no network code; nothing leaves the phone. It does not request the internet permission, sends no data anywhere, and keeps its settings, the salted PIN hash and the unlock log in the app's private storage on the device. The camera is used only for the optional [face check](#face-check) and [unlock log](#unlock-log) photos. Saved faces and photos stay on the device. With the device's own unlock, KidLock only gets a yes or no from Android.
 
 ## Two modes
 
@@ -72,6 +72,7 @@ This is the right choice if all you want is "stay in this one app for a while."
 ### Fine-tuning
 
 - **USB debugging:** **Block developer options** in Parent settings is on by default in both modes. Turn it off to install updates, and back on afterwards: while it is off, anyone with a computer and a USB cable can end a session without the PIN.
+- **Outside installs:** **Block apps and downloaded files from installing other apps** in Parent settings is on by default in both modes. The Play Store still works, and so can another app store that the device's maker built in with its own install rights. Turn it off while you install something else yourself, and back on afterwards.
 - **ADB control:** off by default. When on, a computer connected over ADB can change the allowed apps and these settings without the parent screen (see [ADB control](#adb-control)), and USB debugging stays allowed whatever **Block developer options** says. Use it on a device you also use for testing, or one you manage from a computer.
 - **Fewer protections:** the anti-tamper set lives in `BASE_RESTRICTIONS` in `KidLockApp.kt`. Removing entries is possible, but without the factory reset block the child can wipe the phone and remove KidLock entirely.
 
@@ -192,7 +193,7 @@ While KidLock is paused, nothing protects the device: anyone holding it can fact
 - Five minutes before it starts, a short "Bedtime in 5 minutes" message shows over whatever is open.
 - When it starts, a bedtime screen covers the device and the app in the current session closes. An app opened outside a session is covered but keeps running, so its sound can carry on. Home, Recents, Back, and turning the screen off do nothing, and it comes back after a reboot. On Android 11 and older, another app's floating window could still show on top of it, so do not allow apps that use them.
 - **Parent unlock** on that screen asks for a parent, then offers 15 minutes, 30 minutes, 1 hour, or the rest of the night. The device locks again when the extra time runs out. To take extra time back early, change the curfew hours, or switch curfew off, tap Apply, and switch it on again.
-- The device's own screen lock does not get past curfew, so a child who knows that PIN is still locked out (unless [the device's own unlock](#parent-face-or-fingerprint) is allowed to stand in for the KidLock PIN).
+- The device's own screen lock does not get past curfew, so a child who knows that PIN is still locked out (unless [the device's own unlock](#the-devices-own-unlock) is allowed to stand in for the KidLock PIN).
 - Curfew works offline. It uses the device's clock, which KidLock stops anyone from changing in Settings. A battery that drains completely can reset the clock on some devices, so check the time after that.
 - There is no dialer on the bedtime screen. On a device that needs to make emergency calls, set a screen lock and turn on **Ask for the screen lock during a session**, so Android's own lock screen, with its emergency button, is one press of the power button away.
 - Closing an app loses whatever it had not saved. KidLock moves it to the background two seconds before closing it, which is when most games save.
@@ -209,9 +210,24 @@ Curfew keeps a log of every parent unlock, every extra time given, and every wro
 - **Everything stays on the device.** KidLock still has no network code, so it cannot send an alert.
 - Pausing KidLock stops the log along with everything else, and changes made from a computer over ADB are not logged.
 
-### Parent face or fingerprint
+### Face check
 
-Typing a PIN in front of a child gives it away sooner or later. With **The device's own unlock works instead of the KidLock PIN** on, Parent unlock, Hold for Done, and Parent settings accept a face or fingerprint saved on the device, with **Use PIN** as the fallback. It needs a screen lock and Android 9 or later, and is off by default.
+KidLock can recognize a parent by itself, so nobody has to type a PIN in front of a child. Under **Parent unlock** in Parent settings, tap **Add a face**, enter a name, pick **Parent**, and look at the camera for a few seconds. Add as many parents as you like. From then on, Parent unlock, Hold for Done, and Parent settings open the camera. The parent looks at the tablet, turns their head to the side the arrow shows, and looks back. A voice says which side, beeps ask for the turn, and a ding confirms it. **Use PIN** is always there as well.
+
+- **A refused try does not close the window.** KidLock says what went wrong and offers **Try again** and **Use PIN**. The window closes by itself after a minute.
+- **Kids can be saved too,** as **Kid**. Their faces never unlock anything. Saving them helps KidLock refuse a child who looks like a parent, so do it if any of them does.
+- **The side is random,** each turn has four seconds, and a wrong turn, a second face, or a pause ends the check. Tilting or rotating a flat photo does not count as a turn, and neither does flicking from a front photo to a side photo: the head has to be seen moving.
+- **One turn is enough for a parent.** Each refused try adds one, up to three, until someone unlocks.
+- **A face opens Parent settings, but not every change in them.** Changing faces or the PIN, pausing, removing Device Owner, changing curfew times, and switching off curfew, the home screen, the debugging block or the install block still take the PIN. So does turning on ADB control or the device's own unlock.
+- **Refused tries lock the face check** like wrong PINs do, and stopping a check after showing a face counts as one: after 5, for 30 seconds, doubling up to an hour. The PIN still works. During curfew hours, refused tries go into the [unlock log](#unlock-log).
+- **It is not a bank vault.** An ordinary camera sees no depth. A video of a parent turning to the right side has an even chance on the first try after each unlock, and less on the tries after that. Someone quick with several such videos, several photos of a parent from different angles, a photo curled into a tube, a mask, or an identical twin may get through. Do not let a child film you unlocking. It also needs some light.
+- **Faces stay on the device,** as lists of numbers rather than photos, in the app's private storage. **Remove a face** deletes them. KidLock has no network code, so they cannot be sent anywhere.
+
+The faces are compared on the device by two models that ship inside the app (see [Third-party parts](#third-party-parts)), which make KidLock much bigger than it was.
+
+### The device's own unlock
+
+The device's own face or fingerprint unlock can stand in for the PIN as well. KidLock's [face check](#face-check) is the better choice where it works, and is used first when a parent's face is saved. With **The device's own unlock works instead of the KidLock PIN** on, Parent unlock, Hold for Done, and Parent settings accept a face or fingerprint saved on the device, with **Use PIN** as the fallback. It needs a screen lock and Android 9 or later, and is off by default.
 
 - On devices that share the check with apps, KidLock asks for the face or fingerprint directly.
 - Many tablets keep face unlock to the lock screen. On those, KidLock asks the parent to press the power button twice and open the lock screen, within a minute, and takes that as the answer. The screen lock PIN counts too. KidLock then asks "Approve?" for ten seconds. Tap **No** if a child handed you the device and you did not mean to give parent access.
@@ -249,7 +265,9 @@ Face unlock that relies on an ordinary camera can also be fooled by a photo or a
 | `LockActivity` | Root of every locked session. Declared `lockTaskMode="if_whitelisted"` and `singleInstance`, so it enters lock task mode on launch, then starts the chosen app on top of itself. |
 | `Curfew.kt`, `Bedtime.kt` | The curfew: hours and extra time as plain, unit-tested math, and the alarm that switches the device in and out of it. |
 | `BedtimeActivity` | The bedtime screen. A locked task of its own; while curfew is on, KidLock is the only app in the lock task allowlist. |
-| `ParentUnlock.kt` | Asks for the device's own unlock when that is on, otherwise the PIN. |
+| `ParentUnlock.kt` | Asks for a parent: the face check, else the device's own unlock, else the PIN. |
+| `FaceMatch.kt` | The rules of the face check, as plain, unit-tested code: who counts as a parent, and the look, turn, look steps. |
+| `FaceEngine.kt`, `FaceCamera.kt`, `FaceDialog.kt`, `OvalPicture.kt` | The face models, the camera, and the window that shows them. |
 | `BootReceiver` | Re-applies the saved policy and the curfew after a reboot, an update, or a clock change. |
 
 Policy calls:
@@ -258,7 +276,7 @@ Policy calls:
 - No power menu, Home, or Recents in a session: `setLockTaskFeatures(admin, LOCK_TASK_FEATURE_NONE)` (or `LOCK_TASK_FEATURE_KEYGUARD` when the screen lock is asked for during a session), called after `setLockTaskPackages` because on Android 14+ that call resets the features
 - Both modes: `DISALLOW_FACTORY_RESET`, `DISALLOW_SAFE_BOOT`, `DISALLOW_ADD_USER`, `DISALLOW_CONFIG_DATE_TIME` (the PIN lockout relies on the clock)
 - Total lockdown adds: `DISALLOW_OUTGOING_CALLS`, `DISALLOW_SMS`, `DISALLOW_CONFIG_MOBILE_NETWORKS`, and `DISALLOW_SIM_GLOBALLY` on Android 15+
-- On by default, switchable: `DISALLOW_DEBUGGING_FEATURES`
+- On by default, switchable: `DISALLOW_DEBUGGING_FEATURES`, `DISALLOW_INSTALL_UNKNOWN_SOURCES`
 
 ## Limitations worth knowing
 
@@ -287,6 +305,14 @@ A Device Owner app cannot be uninstalled until it gives up Device Owner.
 `adb shell dpm remove-active-admin com.quasslabs.kidlock/.AdminReceiver` also exists, but on most builds it refuses to remove a Device Owner unless the APK was installed as test-only. Use the in-app button.
 
 If you lose the PIN: factory reset the phone from recovery mode.
+
+## Third-party parts
+
+- [OpenCV](https://opencv.org) 4.10, Apache License 2.0
+- [SFace](https://github.com/opencv/opencv_zoo/tree/main/models/face_recognition_sface) face recognition model, Apache License 2.0
+- [YuNet](https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet) face detection model, MIT License, Copyright (c) 2020 Shiqi Yu
+
+The build downloads the two models from OpenCV's GitHub the first time and checks their SHA-256 sums. The app itself downloads nothing.
 
 ## License
 

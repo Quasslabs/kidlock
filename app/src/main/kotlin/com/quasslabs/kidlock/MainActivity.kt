@@ -7,8 +7,10 @@ import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.text.Editable
+import android.text.InputType
 import android.text.TextWatcher
 import android.view.View
+import android.view.ViewGroup
 import android.view.WindowManager.LayoutParams
 import android.widget.Button
 import android.widget.CheckBox
@@ -17,6 +19,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.RadioButton
+import android.widget.RadioGroup
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
@@ -45,6 +48,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var modeTotal: RadioButton
     private lateinit var modeLight: RadioButton
     private lateinit var debugSwitch: SwitchCompat
+    private lateinit var installSwitch: SwitchCompat
     private lateinit var adbSwitch: SwitchCompat
     private lateinit var homeSwitch: SwitchCompat
     private lateinit var powerSwitch: SwitchCompat
@@ -63,6 +67,9 @@ class MainActivity : AppCompatActivity() {
 
     private val checkBoxes = mutableMapOf<String, CheckBox>()
     private var settingsUnlocked = false
+
+    /** Whether the KidLock PIN, and not a face or the device's own unlock, opened Parent settings. */
+    private var openedWithPin = false
 
     /** The open "Open an app", time or "Remove Device Owner" dialog. Closes with Parent settings. */
     private var parentDialog: Dialog? = null
@@ -92,6 +99,7 @@ class MainActivity : AppCompatActivity() {
         modeTotal = findViewById(R.id.modeTotal)
         modeLight = findViewById(R.id.modeLight)
         debugSwitch = findViewById(R.id.debugSwitch)
+        installSwitch = findViewById(R.id.installSwitch)
         adbSwitch = findViewById(R.id.adbSwitch)
         // While ADB control is on, the debugging block is not enforced, so its switch is greyed out.
         adbSwitch.setOnCheckedChangeListener { _, checked -> debugSwitch.isEnabled = !checked }
@@ -109,6 +117,8 @@ class MainActivity : AppCompatActivity() {
             if (checked && !UnlockCamera.hasPermission(this)) requestPermissions(arrayOf(Manifest.permission.CAMERA), CAMERA_REQUEST)
         }
         findViewById<Button>(R.id.unlockLogButton).setOnClickListener { showUnlockLog() }
+        findViewById<Button>(R.id.addFaceButton).setOnClickListener { withPin { askForNewFace() } }
+        findViewById<Button>(R.id.removeFaceButton).setOnClickListener { withPin { pickFaceToRemove() } }
         CURFEW_BUTTONS.forEach { (key, id) -> findViewById<Button>(id).setOnClickListener { pickCurfewTime(key) } }
         pinField = findViewById(R.id.pinField)
         pinConfirmField = findViewById(R.id.pinConfirmField)
@@ -123,6 +133,7 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.settingsButton).setOnClickListener {
             ParentUnlock.prompt(this, "Parent settings") {
                 settingsUnlocked = true
+                openedWithPin = KidLock.answeredWithPin
                 render()
             }
         }
@@ -130,7 +141,7 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.openAppButton).setOnClickListener { pickAppToOpen() }
         pausedText = findViewById(R.id.pausedText)
         pauseButton = findViewById(R.id.pauseButton)
-        pauseButton.setOnClickListener { togglePause() }
+        pauseButton.setOnClickListener { if (KidLock.isPaused(this)) togglePause() else withPin { togglePause() } }
 
         // As the home screen, Back has nowhere to go; in parent settings it closes them.
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
@@ -142,7 +153,10 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         })
-        findViewById<Button>(R.id.removeOwnerButton).setOnClickListener { confirmRemoveOwner() }
+        findViewById<Button>(R.id.removeOwnerButton).setOnClickListener {
+            // Without a PIN there is nothing to protect yet, and setup must stay easy to undo.
+            if (KidLock.hasPin(this)) withPin { confirmRemoveOwner() } else confirmRemoveOwner()
+        }
     }
 
     override fun onResume() {
@@ -170,6 +184,7 @@ class MainActivity : AppCompatActivity() {
     override fun onStop() {
         super.onStop()
         settingsUnlocked = false
+        openedWithPin = false
         launcherSection.removeCallbacks(retryLockHome)
         parentDialog?.dismiss()
     }
@@ -249,6 +264,7 @@ class MainActivity : AppCompatActivity() {
         shownBlockDebugging = prefs.getBoolean(KidLock.KEY_BLOCK_DEBUGGING, true)
         shownAdbControl = KidLock.adbControl(this)
         debugSwitch.isChecked = shownBlockDebugging
+        installSwitch.isChecked = KidLock.blocksInstalls(this)
         adbSwitch.isChecked = shownAdbControl
         debugSwitch.isEnabled = !shownAdbControl
         homeSwitch.isChecked = KidLock.isHomeScreen(this)
@@ -268,6 +284,7 @@ class MainActivity : AppCompatActivity() {
         screenLockSwitch.isChecked = prefs.getBoolean(KidLock.KEY_SCREEN_LOCK, false)
         screenLockSwitch.isEnabled = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
         hour24Switch.isChecked = Bedtime.uses24Hour(this)
+        renderFaces()
         photoSwitch.isEnabled = UnlockCamera.hasFrontCamera(this)
         photoSwitch.isChecked = UnlockLog.photosEnabled(this) && UnlockCamera.hasPermission(this)
         when (KidLock.kidLevel(this)) {
@@ -336,6 +353,17 @@ class MainActivity : AppCompatActivity() {
             pin != confirm -> return toast("PINs do not match")
         }
 
+        val hours = Curfew.Schedule(
+            schoolNight = Curfew.Hours(curfewTimes.getValue(Bedtime.KEY_SCHOOL_START), curfewTimes.getValue(Bedtime.KEY_SCHOOL_END)),
+            weekend = Curfew.Hours(curfewTimes.getValue(Bedtime.KEY_WEEKEND_START), curfewTimes.getValue(Bedtime.KEY_WEEKEND_END)),
+        )
+        // Any change of hours counts, because the same start and end time means no curfew at all.
+        val movesCurfew = Bedtime.isEnabled(this) && hours != Bedtime.schedule(this)
+        val weakens = movesCurfew || pin.isNotEmpty() || (adbSwitch.isChecked && !KidLock.adbControl(this)) ||
+            (biometricSwitch.isChecked && !ParentUnlock.isEnabled(this)) ||
+            (!debugSwitch.isChecked && shownBlockDebugging) || (!curfewSwitch.isChecked && Bedtime.isEnabled(this)) ||
+            (!homeSwitch.isChecked && KidLock.isHomeScreen(this)) || (!installSwitch.isChecked && KidLock.blocksInstalls(this))
+        if (weakens && KidLock.hasPin(this) && !openedWithPin) return withPin { apply() }
         if (pin.isNotEmpty()) KidLock.setPin(this, pin)
         KidLock.setMode(this, if (modeLight.isChecked) Mode.LIGHT else Mode.TOTAL)
         KidLock.setKidLevel(this, when {
@@ -354,6 +382,7 @@ class MainActivity : AppCompatActivity() {
             prefs.edit()
                 .putBoolean(KidLock.KEY_BLOCK_DEBUGGING, SettingsMerge.switch(
                     shownBlockDebugging, debugSwitch.isChecked, prefs.getBoolean(KidLock.KEY_BLOCK_DEBUGGING, true)))
+                .putBoolean(KidLock.KEY_BLOCK_INSTALLS, installSwitch.isChecked)
                 .putBoolean(KidLock.KEY_ADB_CONTROL, SettingsMerge.switch(
                     shownAdbControl, adbSwitch.isChecked, KidLock.adbControl(this)))
                 .putBoolean(KidLock.KEY_HOME_SCREEN, homeSwitch.isChecked)
@@ -432,6 +461,104 @@ class MainActivity : AppCompatActivity() {
 
     private fun toast(message: String) = Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
 
+    private fun renderFaces() {
+        val faces = FaceStore.load(this)
+        findViewById<TextView>(R.id.facesText).text = when {
+            !UnlockCamera.hasFrontCamera(this) -> "This device has no front camera."
+            faces.isEmpty() -> "No faces saved."
+            else -> faces.joinToString("\n") { "${it.name}: ${roleText(it.role)}" }
+        }
+        findViewById<Button>(R.id.addFaceButton).isEnabled = UnlockCamera.hasFrontCamera(this)
+        findViewById<Button>(R.id.removeFaceButton).isEnabled = faces.isNotEmpty()
+    }
+
+    private fun roleText(role: FaceRole) = if (role == FaceRole.PARENT) "parent, unlocks" else "kid, never unlocks"
+
+    /**
+     * For changes that decide who gets in from now on, or that switch protection off. They take the PIN even
+     * when a face opened Parent settings, so fooling the face check once never opens a lasting way in.
+     */
+    private fun withPin(action: () -> Unit) {
+        if (!mayChangeSettings()) return
+        if (!KidLock.hasPin(this)) return toast("Set a PIN first")
+        if (openedWithPin) return action()
+        KidLock.promptPin(this, "KidLock PIN") { if (mayChangeSettings()) { openedWithPin = true; action() } }
+    }
+
+    private fun askForNewFace() {
+        if (!UnlockCamera.hasPermission(this)) {
+            requestPermissions(arrayOf(Manifest.permission.CAMERA), CAMERA_REQUEST)
+            return
+        }
+        val name = EditText(this).apply { hint = "Name"; inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS }
+        val parent = RadioButton(this).apply { id = View.generateViewId(); text = "Parent: this face unlocks everything" }
+        val kid = RadioButton(this).apply { id = View.generateViewId(); text = "Kid: this face never unlocks. Helps tell a lookalike apart." }
+        val roles = RadioGroup(this).apply { addView(parent); addView(kid); check(parent.id) }
+        val side = (24 * resources.displayMetrics.density).toInt()
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(side, side / 3, side, 0)
+            addView(name)
+            addView(roles)
+        }
+        parentDialog = AlertDialog.Builder(this)
+            .setTitle("Add a face")
+            .setView(content)
+            .setPositiveButton("Start camera") { _, _ ->
+                val label = name.text.toString().trim()
+                when {
+                    label.isEmpty() -> toast("Enter a name")
+                    FaceStore.load(this).any { it.name.equals(label, ignoreCase = true) } ->
+                        toast("There is already a face named $label. Remove it first.")
+                    else -> enrollFace(label, if (kid.isChecked) FaceRole.KID else FaceRole.PARENT)
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun enrollFace(name: String, role: FaceRole) = FaceDialog.enroll(this, name, onDone = { samples, picture ->
+        val new = SavedFace(name, role, samples)
+        val others = FaceStore.load(this).filter { it.role != role }
+        val alike = others.maxByOrNull { FaceMatch.likeness(new, it) }
+        val likeness = alike?.let { FaceMatch.likeness(new, it) } ?: -1f
+        val note = when {
+            likeness >= FaceMatch.SURELY_SAME -> return@enroll toast("This is ${alike?.name}'s face. Not saved.")
+            likeness >= FaceMatch.SAME_PERSON ->
+                "\n\nThis face is a lot like ${alike?.name}'s. Test both: the parent may have to use the PIN more often."
+            else -> ""
+        }
+        val view = LinearLayout(this).apply {
+            val height = (resources.displayMetrics.heightPixels * 0.4f).toInt()
+            addView(OvalPicture(context).also { it.picture = picture }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, height))
+        }
+        parentDialog = AlertDialog.Builder(this)
+            .setTitle("Save this face?")
+            .setMessage("$name: ${roleText(role)}.$note")
+            .setView(view)
+            .setPositiveButton("Save") { _, _ ->
+                if (mayChangeSettings()) {
+                    toast(if (FaceStore.save(this, FaceStore.load(this) + new)) "Saved $name" else "Could not save. Storage may be full.")
+                    renderFaces()
+                }
+            }
+            .setNegativeButton("Discard", null)
+            .show()
+            .apply { window?.addFlags(LayoutParams.FLAG_SECURE) }
+    }, onUnavailable = { toast("The camera is not available") })
+
+    private fun pickFaceToRemove() {
+        val faces = FaceStore.load(this)
+        parentDialog = AlertDialog.Builder(this)
+            .setTitle("Remove a face")
+            .setItems(faces.map { "${it.name}: ${roleText(it.role)}" }.toTypedArray()) { _, which ->
+                FaceStore.save(this, faces.filterIndexed { index, _ -> index != which })
+                renderFaces()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
     private fun showUnlockLog() {
         if (!mayChangeSettings()) return
         val entries = UnlockLog.entries(this)
@@ -456,7 +583,7 @@ class MainActivity : AppCompatActivity() {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == CAMERA_REQUEST && !UnlockCamera.hasPermission(this)) {
             photoSwitch.isChecked = false
-            toast("KidLock needs the camera permission for photos")
+            toast("KidLock needs the camera permission for photos and faces")
         }
     }
 

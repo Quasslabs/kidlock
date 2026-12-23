@@ -26,6 +26,10 @@
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
         </intent>
+        <!-- The device's own voice, for the spoken directions of the face check. -->
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
     </queries>
 
     <application
@@ -37,8 +41,11 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.KidLock">
 
+        <!-- Exported because the launcher opens it; everything past the app list asks for a parent. -->
+        <!-- nosemgrep: java.android.security.exported_activity.exported_activity -->
         <activity
             android:name=".MainActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout"
             android:exported="true"
             android:launchMode="singleTask">
             <intent-filter>
@@ -66,6 +73,7 @@
         -->
         <activity
             android:name=".LockActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout"
             android:excludeFromRecents="true"
             android:exported="false"
             android:launchMode="singleInstance"
@@ -75,6 +83,7 @@
         <!-- Covers the device during curfew. Its own locked task, like LockActivity. -->
         <activity
             android:name=".BedtimeActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout"
             android:resizeableActivity="false"
             android:excludeFromRecents="true"
             android:exported="false"

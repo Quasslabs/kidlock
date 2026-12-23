@@ -14,10 +14,13 @@ import android.os.Handler
 import android.os.Looper
 import androidx.annotation.RequiresApi
 import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.app.AppCompatActivity
 
 /**
- * Asks for a parent: the device's own unlock when that switch is on, otherwise the PIN.
+ * Asks for a parent: KidLock's own face check when a parent's face is saved in KidLock (see [FaceDialog]),
+ * else the device's own unlock when that switch is on, else the PIN.
  *
+ * About the device's own unlock:
  * Where the device shares its face or fingerprint check with apps, KidLock asks for it directly. Many
  * tablets keep face unlock to the lock screen, so there the parent turns the screen off and on and opens
  * the lock screen, and KidLock takes that as the answer.
@@ -47,12 +50,30 @@ object ParentUnlock {
 
     fun prompt(activity: Activity, title: String, onSuccess: () -> Unit) {
         when {
+            activity is AppCompatActivity && usesFaceCheck(activity) -> promptFace(activity, title, onSuccess)
             !isEnabled(activity) || !isAvailable(activity) -> KidLock.promptPin(activity, title, onSuccess)
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && sharesBiometric(activity) ->
                 promptBiometric(activity, title, onSuccess)
             else -> promptScreenLock(activity, title, onSuccess)
         }
     }
+
+    private fun usesFaceCheck(activity: AppCompatActivity) =
+        FaceStore.hasParent(activity) && UnlockCamera.hasPermission(activity) && !FaceDialog.lockedOut(activity)
+
+    private fun promptFace(activity: AppCompatActivity, title: String, onSuccess: () -> Unit) = FaceDialog.check(
+        activity, title, FaceStore.load(activity),
+        onPassed = { name, picture ->
+            FaceDialog.recordTry(activity, passed = true)
+            UnlockLog.record(activity, title, "Face: $name", withPhoto = true, picture = picture)
+            onSuccess()
+        },
+        onFailed = { picture ->
+            FaceDialog.recordTry(activity, passed = false)
+            UnlockLog.record(activity, "Face refused: $title", "Face", withPhoto = true, picture = picture)
+        },
+        usePin = { KidLock.promptPinIfOpen(activity, title, onSuccess) },
+    )
 
     /**
      * Waits for the parent to turn the screen off and open the lock screen again. KidLock cannot turn the

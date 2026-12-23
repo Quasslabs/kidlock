@@ -1,6 +1,7 @@
 package com.quasslabs.kidlock
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.SystemClock
@@ -68,8 +69,9 @@ object UnlockLog {
      * Adds an entry when it is curfew hours now. It is on disk before this returns, so nobody can unlock,
      * restart the device and leave no trace. If it cannot be written, for example because storage is full,
      * the unlock still goes ahead: a parent must never be locked out by the log.
+     * [picture] is saved as the photo when the face check already took one; otherwise the camera takes it.
      */
-    fun record(context: Context, what: String, how: String, withPhoto: Boolean) {
+    fun record(context: Context, what: String, how: String, withPhoto: Boolean, picture: Bitmap? = null) {
         val app = context.applicationContext
         val now = System.currentTimeMillis()
         if (!Bedtime.isEnabled(app) || KidLock.isPaused(app)) return
@@ -81,7 +83,19 @@ object UnlockLog {
         } catch (e: IOException) {
             Log.e(TAG, "Entry not saved", e)
         }
-        if (photo.isNotEmpty()) worker.post { UnlockCamera.capture(app, File(folder(app), photo), worker) }
+        if (photo.isEmpty()) return
+        val file = File(folder(app), photo)
+        worker.post {
+            if (picture == null) {
+                UnlockCamera.capture(app, file, worker)
+            } else {
+                try {
+                    file.writeBytes(FaceCamera.jpeg(picture))
+                } catch (e: IOException) {
+                    Log.e(TAG, "Photo not saved", e)
+                }
+            }
+        }
     }
 
     /**

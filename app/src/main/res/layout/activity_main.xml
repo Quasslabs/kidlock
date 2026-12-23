@@ -164,6 +164,13 @@
                 android:text="Block developer options and USB debugging (turn off before installing updates)" />
 
             <androidx.appcompat.widget.SwitchCompat
+                android:id="@+id/installSwitch"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="Block apps and downloaded files from installing other apps (the Play Store keeps working)" />
+
+            <androidx.appcompat.widget.SwitchCompat
                 android:id="@+id/adbSwitch"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -319,6 +326,35 @@
                 android:layout_marginTop="24dp"
                 android:text="Parent unlock"
                 android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="KidLock\'s own face check: a saved parent looks at the camera and turns their head. The KidLock PIN always works too." />
+
+            <TextView
+                android:id="@+id/facesText"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal">
+
+                <Button
+                    android:id="@+id/addFaceButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Add a face" />
+
+                <Button
+                    android:id="@+id/removeFaceButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Remove a face" />
+            </LinearLayout>
 
             <androidx.appcompat.widget.SwitchCompat
                 android:id="@+id/biometricSwitch"
