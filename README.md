@@ -211,13 +211,14 @@ Curfew keeps a log of every parent unlock, every extra time given, and every wro
 
 ### Face check
 
-KidLock can recognize a parent by itself, so nobody has to type a PIN in front of a child. Under **Parent unlock** in Parent settings, tap **Add a face**, enter a name, pick **Parent**, and look at the camera for a few seconds. Add as many parents as you like. From then on, Parent unlock, Hold for Done, and Parent settings open the camera. The parent looks at the tablet, then turns their head to the side the arrow shows and looks back, three times. **Use PIN** is always there as well.
+KidLock can recognize a parent by itself, so nobody has to type a PIN in front of a child. Under **Parent unlock** in Parent settings, tap **Add a face**, enter a name, pick **Parent**, and look at the camera for a few seconds. Add as many parents as you like. From then on, Parent unlock, Hold for Done, and Parent settings open the camera. The parent looks at the tablet, turns their head to the side the arrow shows, and looks back. A voice says which side, beeps ask for the turn, and a ding confirms it. **Use PIN** is always there as well.
 
 - **Kids can be saved too,** as **Kid**. Their faces never unlock anything. Saving them helps KidLock refuse a child who looks like a parent, so do it if any of them does.
-- **The sides are random,** each turn has three seconds, and a wrong turn, a second face, or a pause ends the check. Tilting or rotating a flat photo does not count as a turn.
-- **Changing faces or the PIN always takes the current PIN,** even when a face opened Parent settings.
+- **The side is random,** each turn has four seconds, and a wrong turn, a second face, or a pause ends the check. Tilting or rotating a flat photo does not count as a turn, and neither does flicking from a front photo to a side photo.
+- **One turn is enough for a parent.** Each refused try adds one, up to three, until someone unlocks.
+- **A face opens Parent settings, but not every change in them.** Changing faces or the PIN, pausing, removing Device Owner, and switching off curfew, the home screen or the debugging block still take the PIN. So does turning on ADB control or the device's own unlock.
 - **Refused tries lock the face check** like wrong PINs do, and stopping a check after showing a face counts as one: after 5, for 30 seconds, doubling up to an hour. The PIN still works. During curfew hours, refused tries go into the [unlock log](#unlock-log).
-- **It is not a bank vault.** An ordinary camera sees no depth. Someone quick with videos of a parent turning both ways, a photo curled into a tube, a mask, or an identical twin may get through. Do not let a child film you unlocking. It also needs some light.
+- **It is not a bank vault.** An ordinary camera sees no depth. A video of a parent turning to the right side has an even chance on the first try and less after that. Someone quick with several such videos, a photo curled into a tube, a mask, or an identical twin may get through. Do not let a child film you unlocking. It also needs some light.
 - **Faces stay on the device,** as lists of numbers rather than photos, in the app's private storage. **Remove a face** deletes them. KidLock has no network code, so they cannot be sent anywhere.
 
 The faces are compared on the device by two models that ship inside the app (see [Third-party parts](#third-party-parts)), which make KidLock much bigger than it was.

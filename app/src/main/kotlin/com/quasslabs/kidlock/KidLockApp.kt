@@ -401,6 +401,10 @@ object KidLock {
         if (!activity.isFinishing && !activity.isDestroyed) promptPin(activity, title, onSuccess)
     }
 
+    /** True only while the action after a right PIN runs, so that action can tell the PIN from a face. */
+    var answeredWithPin = false
+        private set
+
     /** Shows a PIN prompt and runs [onSuccess] only when the PIN matches. */
     fun promptPin(activity: Activity, title: String, onSuccess: () -> Unit) {
         val wait = pinLockoutRemaining(activity)
@@ -426,7 +430,9 @@ object KidLock {
                 if (checkPin(activity, input.text.toString())) {
                     FaceDialog.recordTry(activity, passed = true)
                     UnlockLog.record(activity, title, "KidLock PIN", withPhoto = true)
+                    answeredWithPin = true
                     onSuccess()
+                    answeredWithPin = false
                 } else {
                     UnlockLog.record(activity, "Wrong PIN: $title", "KidLock PIN", withPhoto = true)
                     Toast.makeText(activity, "Wrong PIN", Toast.LENGTH_SHORT).show()

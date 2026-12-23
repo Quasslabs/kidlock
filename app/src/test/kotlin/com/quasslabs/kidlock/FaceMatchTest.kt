@@ -51,7 +51,7 @@ class FaceMatchTest {
     private inner class Run(vararg lefts: Boolean, saved: List<SavedFace> = listOf(parent, kid)) {
         var now = 0L
         private val sides = lefts.iterator()
-        val check = FaceCheck(saved, 0) { sides.next() }
+        val check = FaceCheck(saved, 0, turns = maxOf(lefts.size, 1)) { sides.next() }
         fun feed(turn: Float, face: FloatArray = parentFace, times: Int = 1, x: Float = 300f, size: Float = 200f): Step {
             repeat(times) { now += 200; check.onFrame(now, FaceFrame(turn, x, 240f, size, face)) }
             return check.step
@@ -64,9 +64,11 @@ class FaceMatchTest {
         assertEquals("not far enough yet", Step.TURN_LEFT, feed(0.2f))
         assertEquals(Step.LOOK_AGAIN, feed(0.4f))
         assertEquals(Step.TURN_RIGHT, feed(0f))
+        feed(-0.2f)
         assertEquals(Step.LOOK_AGAIN, feed(-0.4f))
         assertEquals("the same side again needs looking straight first", Step.LOOK_AGAIN, feed(-0.4f))
         assertEquals(Step.TURN_RIGHT, feed(0f))
+        feed(-0.2f)
         assertEquals(Step.LOOK_AGAIN, feed(-0.4f))
         assertEquals(Step.PASSED, feed(0f))
         assertEquals(parent, check.parent)
@@ -85,14 +87,28 @@ class FaceMatchTest {
 
     @Test fun aSlowTurnFails() = Run(true).run {
         feed(0f, times = 3)
-        assertEquals("three seconds is the limit", Step.TURN_LEFT, feed(0f, times = 15))
+        assertEquals("four seconds is the limit", Step.TURN_LEFT, feed(0.2f, times = 20))
         assertEquals(Step.FAILED, feed(0.4f))
+    }
+
+    @Test fun oneTurnIsEnoughForAParentAndRefusalsAddMore() {
+        Run(true).run { feed(0f, times = 3); feed(0.2f); feed(0.4f); assertEquals(Step.PASSED, feed(0f)) }
+        assertEquals(listOf(1, 2, 3, 3), listOf(0, 1, 2, 9).map { FaceCheck.turnsAfter(it) })
+    }
+
+    @Test fun flickingToASidePhotoIsNotATurn() = Run(true).run {
+        feed(0f, times = 3)
+        assertEquals(Step.TURN_LEFT, feed(0.4f, times = 3))
+        assertEquals("nor is flicking back and forth", Step.TURN_LEFT, feed(0f).let { feed(0.4f) })
+        feed(0f)
+        feed(0.2f)
+        assertEquals("a real turn still counts", Step.LOOK_AGAIN, feed(0.4f))
     }
 
     @Test fun nobodyElseCanDoTheTurnOrTheReturn() {
         for (other in listOf(strangerFace, kidFace)) {
-            Run(true).run { feed(0f, times = 3); assertEquals(Step.FAILED, feed(0.4f, other, times = 20)) }
-            Run(true).run { feed(0f, times = 3); feed(0.4f); assertEquals(Step.FAILED, feed(0f, other, times = 20)) }
+            Run(true).run { feed(0f, times = 3); assertEquals(Step.FAILED, feed(0.4f, other, times = 25)) }
+            Run(true).run { feed(0f, times = 3); feed(0.2f); feed(0.4f); assertEquals(Step.FAILED, feed(0f, other, times = 25)) }
         }
     }
 

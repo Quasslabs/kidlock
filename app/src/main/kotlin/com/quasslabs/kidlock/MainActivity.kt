@@ -66,6 +66,9 @@ class MainActivity : AppCompatActivity() {
     private val checkBoxes = mutableMapOf<String, CheckBox>()
     private var settingsUnlocked = false
 
+    /** Whether the KidLock PIN, and not a face or the device's own unlock, opened Parent settings. */
+    private var openedWithPin = false
+
     /** The open "Open an app", time or "Remove Device Owner" dialog. Closes with Parent settings. */
     private var parentDialog: Dialog? = null
 
@@ -127,6 +130,7 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.settingsButton).setOnClickListener {
             ParentUnlock.prompt(this, "Parent settings") {
                 settingsUnlocked = true
+                openedWithPin = KidLock.answeredWithPin
                 render()
             }
         }
@@ -134,7 +138,7 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.openAppButton).setOnClickListener { pickAppToOpen() }
         pausedText = findViewById(R.id.pausedText)
         pauseButton = findViewById(R.id.pauseButton)
-        pauseButton.setOnClickListener { togglePause() }
+        pauseButton.setOnClickListener { if (KidLock.isPaused(this)) togglePause() else withPin { togglePause() } }
 
         // As the home screen, Back has nowhere to go; in parent settings it closes them.
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
@@ -146,7 +150,7 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         })
-        findViewById<Button>(R.id.removeOwnerButton).setOnClickListener { confirmRemoveOwner() }
+        findViewById<Button>(R.id.removeOwnerButton).setOnClickListener { withPin { confirmRemoveOwner() } }
     }
 
     override fun onResume() {
@@ -174,6 +178,7 @@ class MainActivity : AppCompatActivity() {
     override fun onStop() {
         super.onStop()
         settingsUnlocked = false
+        openedWithPin = false
         launcherSection.removeCallbacks(retryLockHome)
         parentDialog?.dismiss()
     }
@@ -331,7 +336,7 @@ class MainActivity : AppCompatActivity() {
     /** True while a parent is in Parent settings, or during setup before the first PIN. */
     private fun mayChangeSettings() = settingsUnlocked || !KidLock.hasPin(this)
 
-    private fun apply(oldPinChecked: Boolean = false) {
+    private fun apply() {
         if (!mayChangeSettings()) return
         val pin = pinField.text.toString()
         val confirm = pinConfirmField.text.toString()
@@ -341,9 +346,11 @@ class MainActivity : AppCompatActivity() {
             pin != confirm -> return toast("PINs do not match")
         }
 
-        if (pin.isNotEmpty() && KidLock.hasPin(this) && !oldPinChecked) {
-            return KidLock.promptPin(this, "Current PIN") { apply(oldPinChecked = true) }
-        }
+        val weakens = pin.isNotEmpty() || (adbSwitch.isChecked && !KidLock.adbControl(this)) ||
+            (biometricSwitch.isChecked && !ParentUnlock.isEnabled(this)) ||
+            (!debugSwitch.isChecked && shownBlockDebugging) || (!curfewSwitch.isChecked && Bedtime.isEnabled(this)) ||
+            (!homeSwitch.isChecked && KidLock.isHomeScreen(this))
+        if (weakens && KidLock.hasPin(this) && !openedWithPin) return withPin { apply() }
         if (pin.isNotEmpty()) KidLock.setPin(this, pin)
         KidLock.setMode(this, if (modeLight.isChecked) Mode.LIGHT else Mode.TOTAL)
         KidLock.setKidLevel(this, when {
@@ -454,13 +461,14 @@ class MainActivity : AppCompatActivity() {
     private fun roleText(role: FaceRole) = if (role == FaceRole.PARENT) "parent, unlocks" else "kid, never unlocks"
 
     /**
-     * Faces and the PIN decide who gets in from now on, so changing them always takes the PIN. Whoever fooled
-     * the face check once must not be able to save their own face or shut the parents out.
+     * For changes that decide who gets in from now on, or that switch protection off. They take the PIN even
+     * when a face opened Parent settings, so fooling the face check once never opens a lasting way in.
      */
     private fun withPin(action: () -> Unit) {
         if (!mayChangeSettings()) return
         if (!KidLock.hasPin(this)) return toast("Set a PIN first")
-        KidLock.promptPin(this, "KidLock PIN") { if (mayChangeSettings()) action() }
+        if (openedWithPin) return action()
+        KidLock.promptPin(this, "KidLock PIN") { if (mayChangeSettings()) { openedWithPin = true; action() } }
     }
 
     private fun askForNewFace() {

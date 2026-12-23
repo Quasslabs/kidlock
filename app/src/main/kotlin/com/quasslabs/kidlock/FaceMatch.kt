@@ -83,11 +83,17 @@ class FaceFrame(val turn: Float, val x: Float, val y: Float, val size: Float, va
 
 /**
  * Decides whether a parent is really in front of the camera: look straight, then turn the head to a side
- * picked at random, [TURNS] times, looking straight again after each. Only the next side is ever shown, and
- * each turn has a short limit, so there is little time to find the right piece of a video. After the first
- * match nothing starts over: a wrong turn, a swapped face or a pause is a refused try.
+ * picked at random and back, [turns] times. Only the next side is ever shown, and each turn has a short limit,
+ * so there is little time to find the right piece of a video. A turn counts only when the head was also seen
+ * partway, so flicking from a front photo to a side photo does not. After the first match nothing starts
+ * over: a wrong turn, a swapped face or a pause is a refused try.
  */
-class FaceCheck(private val saved: List<SavedFace>, startedAt: Long, private val pickLeft: () -> Boolean) {
+class FaceCheck(
+    private val saved: List<SavedFace>,
+    startedAt: Long,
+    private val turns: Int,
+    private val pickLeft: () -> Boolean,
+) {
     enum class Step { LOOK, TURN_LEFT, TURN_RIGHT, LOOK_AGAIN, PASSED, FAILED }
 
     var step = Step.LOOK
@@ -104,7 +110,8 @@ class FaceCheck(private val saved: List<SavedFace>, startedAt: Long, private val
     private val deadline = startedAt + LOOK_MS
     private var stepStarted = startedAt
     private var streak = 0
-    private var turns = 0
+    private var turned = 0
+    private var partway = false
     private var last: FaceFrame? = null
     private var lastSeen = startedAt
 
@@ -131,14 +138,18 @@ class FaceCheck(private val saved: List<SavedFace>, startedAt: Long, private val
         if (step == Step.LOOK_AGAIN) {
             return when {
                 !same || abs(frame.turn) > STRAIGHT -> step
-                turns >= TURNS -> go(Step.PASSED, now)
+                turned >= turns -> go(Step.PASSED, now)
                 else -> nextTurn(now)
             }
         }
         val towards = if (step == Step.TURN_LEFT) frame.turn else -frame.turn
         if (towards <= -TURNED) return go(Step.FAILED, now) // the wrong way
-        if (!same || towards < TURNED) return step
-        turns++
+        if (towards < TURNED) {
+            partway = towards >= PARTWAY || (partway && towards > 0)
+            return step
+        }
+        if (!same || !partway) return step
+        turned++
         return go(Step.LOOK_AGAIN, now)
     }
 
@@ -165,18 +176,24 @@ class FaceCheck(private val saved: List<SavedFace>, startedAt: Long, private val
         step = next
         stepStarted = now
         streak = 0
+        partway = false
         return next
     }
 
     companion object {
         const val STRAIGHT = 0.16f
         const val TURNED = 0.30f
-        const val TURNS = 3
+        const val PARTWAY = 0.08f
+        const val MOST_TURNS = 3
+
+        /** One turn for a parent, and one more after each refused try. */
+        fun turnsAfter(refused: Int) = (1 + refused).coerceIn(1, MOST_TURNS)
+
         private const val LOOK_FRAMES = 3
         private const val MAX_GAP_MS = 700L
 
         /** For one turn, and for coming back from it. */
-        const val STEP_MS = 3_000L
+        const val STEP_MS = 4_000L
         const val LOOK_MS = 20_000L
     }
 }

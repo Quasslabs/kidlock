@@ -18,6 +18,10 @@ import java.security.SecureRandom
 /** The camera window used to check a parent's face and to save a new one. */
 object FaceDialog {
     private const val TAG = "FaceDialog"
+    private const val LOOK = "Look straight at the tablet"
+    private const val TURN_LEFT = "←  Turn your head left"
+    private const val TURN_RIGHT = "Turn your head right  →"
+    private const val CANNOT_SEE = "I can't see one clear face. Move closer, hold your head upright, and keep others out of the picture."
 
     /**
      * Checks for a saved parent. [onPassed] gets the parent's name and the picture that passed. [usePin] runs
@@ -32,6 +36,8 @@ object FaceDialog {
         usePin: () -> Unit,
     ) {
         val random = SecureRandom()
+        val turns = FaceCheck.turnsAfter(KidLock.prefs(activity).getInt(KEY_FAILS, 0))
+        var before = FaceCheck.Step.LOOK
         var check: FaceCheck? = null
         var lastPicture: Bitmap? = null
         var answered = false
@@ -41,50 +47,67 @@ object FaceDialog {
         show(activity, title, "Starting the camera...", "Use PIN", usePin, abandoned) { window, now, picture, frame ->
             lastPicture = picture
             // The clock starts with the first picture, because loading the models can take a while.
-            val running = check ?: FaceCheck(saved, now) { random.nextBoolean() }.also { check = it }
+            val running = check ?: FaceCheck(saved, now, turns) { random.nextBoolean() }.also { check = it }
             val step = running.onFrame(now, frame)
             // For setting the thresholds on a real device. Holds no face data.
             Log.d(TAG, "$step turn=${frame?.turn} score=${frame?.let { f -> saved.joinToString { "%.2f".format(FaceMatch.score(f.face, it)) } }}")
             when (step) {
-                FaceCheck.Step.LOOK, FaceCheck.Step.LOOK_AGAIN -> window.say("Look straight at the tablet")
-                FaceCheck.Step.TURN_LEFT -> window.say("←  Turn your head this way")
-                FaceCheck.Step.TURN_RIGHT -> window.say("Turn your head this way  →")
+                FaceCheck.Step.LOOK -> if (frame == null) window.say(CANNOT_SEE) else window.ask(LOOK, "Look at the tablet")
+                FaceCheck.Step.LOOK_AGAIN -> {
+                    if (before != step) window.sounds.ding()
+                    window.ask(LOOK, "Look back")
+                }
+                FaceCheck.Step.TURN_LEFT -> window.ask(TURN_LEFT, "Turn left", beeping = true)
+                FaceCheck.Step.TURN_RIGHT -> window.ask(TURN_RIGHT, "Turn right", beeping = true)
                 FaceCheck.Step.PASSED -> {
                     answered = true
+                    window.sounds.ding()
                     window.close()
                     onPassed(running.parent?.name ?: "", picture)
                 }
                 FaceCheck.Step.FAILED -> window.close()
             }
+            before = step
         }
     }
 
     /** Takes the samples for a new saved face. */
     fun enroll(activity: AppCompatActivity, name: String, onDone: (samples: List<FloatArray>, picture: Bitmap) -> Unit, onUnavailable: () -> Unit) {
         val enrollment = FaceEnrollment()
+        var before = enrollment.want
         show(activity, "Saving $name", "Starting the camera...", null, onUnavailable, onEnded = {}) { window, now, picture, frame ->
             val samples = enrollment.onFrame(now, frame)
             when {
                 samples != null -> {
+                    window.sounds.ding()
+                    window.sounds.ask("Done", beeping = false)
                     window.close()
                     onDone(samples, picture)
                 }
-                frame == null -> window.say("Move closer and hold your head upright, with nobody else in the picture")
+                frame == null -> window.say(CANNOT_SEE)
                 else -> {
-                    val what = when (enrollment.want) {
-                        FaceEnrollment.Want.STRAIGHT -> "Look straight at the tablet"
-                        FaceEnrollment.Want.LEFT -> "←  Turn your head this way and hold it"
-                        FaceEnrollment.Want.RIGHT -> "Turn your head this way and hold it  →"
+                    val want = enrollment.want
+                    if (want != before) window.sounds.ding()
+                    before = want
+                    val (shown, spoken) = when (want) {
+                        FaceEnrollment.Want.STRAIGHT -> LOOK to "Look at the tablet"
+                        FaceEnrollment.Want.LEFT -> "$TURN_LEFT and hold it" to "Turn left, and hold it"
+                        FaceEnrollment.Want.RIGHT -> "$TURN_RIGHT and hold it" to "Turn right, and hold it"
                     }
-                    window.say("$what\n${(enrollment.progress * 100).toInt()}%")
+                    window.ask("$shown\n${(enrollment.progress * 100).toInt()}%", spoken, beeping = want != FaceEnrollment.Want.STRAIGHT)
                 }
             }
         }
     }
 
-    private class Window(private val dialog: AlertDialog, private val message: TextView) {
+    private class Window(private val dialog: AlertDialog, private val message: TextView, val sounds: FaceSounds) {
         fun say(text: String) {
             if (message.text != text) message.text = text
+        }
+
+        fun ask(shown: String, spoken: String, beeping: Boolean = false) {
+            say(shown)
+            sounds.ask(spoken, beeping)
         }
 
         fun close() = dialog.dismiss()
@@ -122,7 +145,7 @@ object FaceDialog {
             .setNegativeButton("Cancel", null)
             .apply { if (otherButton != null) setNeutralButton(otherButton) { _, _ -> onOther() } }
             .create()
-        val window = Window(dialog, message)
+        val window = Window(dialog, message, FaceSounds(activity))
         var ended = false
         val camera = FaceCamera(activity, object : FaceCamera.Listener {
             override fun onPicture(now: Long, picture: Bitmap, frame: FaceFrame?) {
@@ -144,6 +167,7 @@ object FaceDialog {
         dialog.setOnDismissListener {
             ended = true
             camera.stop()
+            window.sounds.release()
             activity.lifecycle.removeObserver(leaving)
             onEnded()
         }
