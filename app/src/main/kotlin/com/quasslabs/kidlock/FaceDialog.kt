@@ -58,7 +58,7 @@ object FaceDialog {
             }
         }
         show(activity, title, "Starting the camera...", "Use PIN", usePin, abandoned, tryAgain) { window, now, picture, frame ->
-            if (refused) return@show
+            if (refused || answered) return@show
             lastPicture = picture
             // The clock starts with the first picture, because loading the models can take a while.
             val running = check
@@ -151,9 +151,13 @@ object FaceDialog {
         }
 
         fun resume(text: String) {
-            message.removeCallbacks(giveUp)
+            stopWaiting()
             tryAgainButton?.visibility = View.GONE
             say(text)
+        }
+
+        fun stopWaiting() {
+            message.removeCallbacks(giveUp)
         }
 
         fun close() = dialog.dismiss()
@@ -216,11 +220,11 @@ object FaceDialog {
             override fun onStop(owner: LifecycleOwner) = dialog.dismiss()
         }
         // The camera is set up for one way of holding the device, so the screen must not turn meanwhile.
-        val orientation = activity.requestedOrientation
         activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LOCKED
         dialog.setOnDismissListener {
             ended = true
-            activity.requestedOrientation = orientation
+            window.stopWaiting()
+            activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
             camera.stop()
             window.sounds.release()
             activity.lifecycle.removeObserver(leaving)
