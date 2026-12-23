@@ -214,6 +214,7 @@ Curfew keeps a log of every parent unlock, every extra time given, and every wro
 
 KidLock can recognize a parent by itself, so nobody has to type a PIN in front of a child. Under **Parent unlock** in Parent settings, tap **Add a face**, enter a name, pick **Parent**, and look at the camera for a few seconds. Add as many parents as you like. From then on, Parent unlock, Hold for Done, and Parent settings open the camera. The parent looks at the tablet, turns their head to the side the arrow shows, and looks back. A voice says which side, beeps ask for the turn, and a ding confirms it. **Use PIN** is always there as well.
 
+- **A refused try does not close the window.** KidLock says what went wrong and offers **Try again** and **Use PIN**. The window closes by itself after a minute.
 - **Kids can be saved too,** as **Kid**. Their faces never unlock anything. Saving them helps KidLock refuse a child who looks like a parent, so do it if any of them does.
 - **The side is random,** each turn has four seconds, and a wrong turn, a second face, or a pause ends the check. Tilting or rotating a flat photo does not count as a turn, and neither does flicking from a front photo to a side photo: the head has to be seen moving.
 - **One turn is enough for a parent.** Each refused try adds one, up to three, until someone unlocks.

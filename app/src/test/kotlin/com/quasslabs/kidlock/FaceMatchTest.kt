@@ -147,6 +147,16 @@ class FaceMatchTest {
         assertEquals(false, check.sawFace)
     }
 
+    @Test fun aRefusedTrySaysWhy() {
+        fun why(steps: Run.() -> Unit) = Run(true).let { it.steps(); assertEquals(Step.FAILED, it.check.step); it.check.refusal }
+        assertEquals(FaceCheck.Refusal.NO_FACE, why { gap(FaceCheck.LOOK_MS + 1) })
+        assertEquals(FaceCheck.Refusal.NOT_RECOGNIZED, why { feed(0f, strangerFace, times = 110) })
+        assertEquals(FaceCheck.Refusal.TOO_SLOW, why { feed(0f, times = 30) })
+        assertEquals(FaceCheck.Refusal.WRONG_WAY, why { feed(0f, times = 3); feed(-0.4f) })
+        assertEquals(FaceCheck.Refusal.LOST, why { feed(0f, times = 3); gap(900) })
+        Run(true).run { feed(0f, kidFace); assertEquals(0.6f, check.bestScore, 0.01f); assertNull(check.refusal) }
+    }
+
     @Test fun enrollmentWantsStraightThenBothSidesOfOnePerson() {
         val enrollment = FaceEnrollment()
         var now = 0L

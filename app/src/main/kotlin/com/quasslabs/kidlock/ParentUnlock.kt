@@ -13,7 +13,6 @@ import android.os.CancellationSignal
 import android.os.Handler
 import android.os.Looper
 import androidx.annotation.RequiresApi
-import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 
@@ -72,7 +71,6 @@ object ParentUnlock {
         onFailed = { picture ->
             FaceDialog.recordTry(activity, passed = false)
             UnlockLog.record(activity, "Face refused: $title", "Face", withPhoto = true, picture = picture)
-            Toast.makeText(activity, "Not recognized", Toast.LENGTH_SHORT).show()
         },
         usePin = { KidLock.promptPinIfOpen(activity, title, onSuccess) },
     )

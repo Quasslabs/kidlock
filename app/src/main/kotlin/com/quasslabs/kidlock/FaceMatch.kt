@@ -96,7 +96,18 @@ class FaceCheck(
 ) {
     enum class Step { LOOK, TURN_LEFT, TURN_RIGHT, LOOK_AGAIN, PASSED, FAILED }
 
+    /** Why a try was refused, so the parent knows what to do differently. */
+    enum class Refusal { NO_FACE, NOT_RECOGNIZED, TOO_SLOW, WRONG_WAY, LOST }
+
     var step = Step.LOOK
+        private set
+
+    /** Set once [step] is [Step.FAILED]. */
+    var refusal: Refusal? = null
+        private set
+
+    /** The best match with a saved parent while looking straight ahead. Tells bad light from a wrong turn. */
+    var bestScore = -1f
         private set
 
     /** The parent who passed, or who is being checked. */
@@ -119,11 +130,11 @@ class FaceCheck(
     /** Call for every frame, with null when there is no face, more than one, or one that is tilted. */
     fun onFrame(now: Long, frame: FaceFrame?): Step {
         if (step == Step.PASSED || step == Step.FAILED) return step
-        if (step == Step.LOOK && now > deadline) return go(Step.FAILED, now)
-        if (step != Step.LOOK && now - stepStarted > STEP_MS) return go(Step.FAILED, now)
+        if (step == Step.LOOK && now > deadline) return refuse(if (sawFace) Refusal.NOT_RECOGNIZED else Refusal.NO_FACE, now)
+        if (step != Step.LOOK && now - stepStarted > STEP_MS) return refuse(Refusal.TOO_SLOW, now)
         if (frame == null) {
             if (step == Step.LOOK) streak = 0
-            return if (step != Step.LOOK && now - lastSeen > MAX_GAP_MS) go(Step.FAILED, now) else step
+            return if (step != Step.LOOK && now - lastSeen > MAX_GAP_MS) refuse(Refusal.LOST, now) else step
         }
         sawFace = true
         val jumped = last?.let { jumped(it, frame) } ?: false
@@ -133,7 +144,7 @@ class FaceCheck(
         if (step == Step.LOOK) return look(now, frame, match, jumped)
 
         val score = parent?.let { FaceMatch.score(frame.face, it) } ?: -1f
-        if (jumped || score < FaceMatch.STILL_SAME) return go(Step.FAILED, now)
+        if (jumped || score < FaceMatch.STILL_SAME) return refuse(Refusal.LOST, now)
         // Where it counts, straight or fully turned, the face must match as well as at the start.
         val same = match === parent
         if (step == Step.LOOK_AGAIN) {
@@ -144,7 +155,7 @@ class FaceCheck(
             }
         }
         val towards = if (step == Step.TURN_LEFT) frame.turn else -frame.turn
-        if (towards <= -TURNED) return go(Step.FAILED, now) // the wrong way
+        if (towards <= -TURNED) return refuse(Refusal.WRONG_WAY, now)
         if (towards < MOVING) return step
         leastTurn = minOf(leastTurn, towards)
         mostTurn = maxOf(mostTurn, towards)
@@ -154,6 +165,9 @@ class FaceCheck(
     }
 
     private fun look(now: Long, frame: FaceFrame, match: SavedFace?, jumped: Boolean): Step {
+        if (abs(frame.turn) <= STRAIGHT) {
+            saved.filter { it.role == FaceRole.PARENT }.forEach { bestScore = maxOf(bestScore, FaceMatch.score(frame.face, it)) }
+        }
         val good = match != null && abs(frame.turn) <= STRAIGHT && !jumped
         streak = when {
             !good -> 0
@@ -171,6 +185,11 @@ class FaceCheck(
     }
 
     private fun nextTurn(now: Long) = go(if (pickLeft()) Step.TURN_LEFT else Step.TURN_RIGHT, now)
+
+    private fun refuse(why: Refusal, now: Long): Step {
+        refusal = why
+        return go(Step.FAILED, now)
+    }
 
     private fun go(next: Step, now: Long): Step {
         step = next

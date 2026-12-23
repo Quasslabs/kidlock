@@ -43,6 +43,7 @@
 
         <activity
             android:name=".MainActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout"
             android:exported="true"
             android:launchMode="singleTask">
             <intent-filter>
@@ -70,6 +71,7 @@
         -->
         <activity
             android:name=".LockActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout"
             android:excludeFromRecents="true"
             android:exported="false"
             android:launchMode="singleInstance"
@@ -79,6 +81,7 @@
         <!-- Covers the device during curfew. Its own locked task, like LockActivity. -->
         <activity
             android:name=".BedtimeActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout"
             android:resizeableActivity="false"
             android:excludeFromRecents="true"
             android:exported="false"
