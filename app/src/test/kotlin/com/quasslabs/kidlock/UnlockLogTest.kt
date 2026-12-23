@@ -44,17 +44,21 @@ class UnlockLogTest {
         val started = 21_000 * day
         val entries = listOf(started - 91 * day, started - 90 * day, started - day).map { UnlockEntry(it, "", "", "") }
         // The clock jumps a year ahead just before the wait ends, so every entry looks old by then.
-        val (keep, old) = UnlockLog.expiredAfterWait(entries, startedAt = started, now = started + 365 * day)
+        val wait = UnlockLog.look(UnlockLog.look(null, started, 0), started + 365 * day, 7 * day)
+        assertEquals(UnlockLog.Wait(started, 7 * day, 7 * day), wait)
+        val (keep, old) = UnlockLog.expired(entries, wait.startedAt)
         assertEquals(entries.drop(1), keep)
         assertEquals(entries.take(1), old)
     }
 
-    @Test fun aClockCorrectedDuringTheWaitUsesTheEarlierDate() {
+    @Test fun aWaitBegunWithTheClockAheadUsesTheCorrectedDate() {
         val now = 21_000 * day
-        val entries = listOf(now - 91 * day, now - day).map { UnlockEntry(it, "", "", "") }
-        val (keep, old) = UnlockLog.expiredAfterWait(entries, startedAt = now + 365 * day, now = now)
-        assertEquals(entries.drop(1), keep)
-        assertEquals(entries.take(1), old)
+        val ahead = UnlockLog.look(null, now + 365 * day, 0)
+        val corrected = UnlockLog.look(ahead, now, day)
+        // A second jump ahead must not bring the later date back.
+        val jumped = UnlockLog.look(corrected, now + 365 * day, 7 * day)
+        assertEquals(now, jumped.startedAt)
+        assertEquals(7 * day, jumped.waited)
     }
 
     @Test fun waitingCountsOnlyRunningTime() {

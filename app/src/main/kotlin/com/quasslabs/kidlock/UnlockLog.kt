@@ -57,10 +57,18 @@ object UnlockLog {
         entries.partition { it.time < CLOCK_FLOOR_MS || now - it.time <= KEEP_MS }
 
     /**
-     * What a finished wait may remove: only entries that were already too old when it began. One that looks
-     * old only since then, for example because the clock jumped ahead near the end, needs a wait of its own.
+     * The wait before old entries are removed. Only entries that were already too old at [startedAt] may go:
+     * one that looks old since then, because the clock jumped ahead, needs a wait of its own.
      */
-    fun expiredAfterWait(entries: List<UnlockEntry>, startedAt: Long, now: Long) = expired(entries, minOf(startedAt, now))
+    data class Wait(val startedAt: Long, val waited: Long, val lastElapsed: Long)
+
+    /** The wait after another look at the clock, or a new one when [before] is null. */
+    fun look(before: Wait?, now: Long, elapsed: Long): Wait = if (before == null) {
+        Wait(now, 0, elapsed)
+    } else {
+        // A clock that was ahead when the wait began has been corrected since, so the earlier date counts.
+        Wait(minOf(before.startedAt, now), waited(before.waited, before.lastElapsed, elapsed), elapsed)
+    }
 
     /**
      * Time the device has really run since entries first looked expired: [waited] so far, plus what passed
@@ -169,15 +177,19 @@ object UnlockLog {
         // nobody can set, removes them; by then a wrong clock has been noticed or corrected.
         val elapsed = SystemClock.elapsedRealtime()
         // A wait begun by an older version has no start date, so it begins again.
-        val waiting = prefs.contains(KEY_WAITED) && prefs.contains(KEY_WAIT_STARTED)
-        val startedAt = if (waiting) prefs.getLong(KEY_WAIT_STARTED, now) else now
-        val waited = if (waiting) waited(prefs.getLong(KEY_WAITED, 0), prefs.getLong(KEY_WAIT_LAST, 0), elapsed) else 0
-        if (waited < CONFIRM_MS) {
-            prefs.edit().putLong(KEY_WAITED, waited).putLong(KEY_WAIT_LAST, elapsed).putLong(KEY_WAIT_STARTED, startedAt).apply()
+        val before = if (prefs.contains(KEY_WAITED) && prefs.contains(KEY_WAIT_STARTED)) {
+            Wait(prefs.getLong(KEY_WAIT_STARTED, now), prefs.getLong(KEY_WAITED, 0), prefs.getLong(KEY_WAIT_LAST, 0))
+        } else {
+            null
+        }
+        val wait = look(before, now, elapsed)
+        if (wait.waited < CONFIRM_MS) {
+            prefs.edit().putLong(KEY_WAIT_STARTED, wait.startedAt).putLong(KEY_WAITED, wait.waited)
+                .putLong(KEY_WAIT_LAST, wait.lastElapsed).apply()
             return
         }
         endWait(prefs)
-        val (keep, old) = expiredAfterWait(entries, startedAt, now)
+        val (keep, old) = expired(entries, wait.startedAt)
         if (old.isEmpty()) return
         val file = file(context)
         val out = file.startWrite()
