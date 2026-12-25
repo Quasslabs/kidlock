@@ -38,8 +38,15 @@ object Updater {
     private const val MAX_CHECK_MS = 20 * 60_000L
     private const val MAX_LIST = 64 * 1024
 
-    /** Set when Android ends the job, for example because Wi-Fi went away. */
-    @Volatile var stopped = false
+    /** One check, which ends when its time is up or when [stopped] says so, for example because Wi-Fi went away. */
+    private class Limit(private val stopped: () -> Boolean) {
+        private val deadline = SystemClock.elapsedRealtime() + MAX_CHECK_MS
+
+        fun verify() {
+            if (stopped()) throw IOException("stopped")
+            if (SystemClock.elapsedRealtime() > deadline) throw IOException("it took too long")
+        }
+    }
     private val kidLock = Uri.parse("content://com.quasslabs.kidlock.updates")
 
     private fun prefs(context: Context) = context.getSharedPreferences("updates", Context.MODE_PRIVATE)
@@ -70,10 +77,12 @@ object Updater {
      * Blocks, so never call it on the main thread. Only one check runs at a time.
      */
     @Synchronized
-    fun check(context: Context, now: Boolean): String {
-        stopped = false
+    fun check(context: Context, now: Boolean, stopped: () -> Boolean = { false }): String {
+        // It may have waited for another check, and been stopped meanwhile.
+        if (stopped()) return "stopped"
+        val limit = Limit(stopped)
         val result = try {
-            run(context, now)
+            run(context, now, limit)
         } catch (e: IOException) {
             Log.w(TAG, "Check failed", e)
             "The server did not answer: ${e.message}"
@@ -90,23 +99,28 @@ object Updater {
         return result
     }
 
-    private fun run(context: Context, now: Boolean): String {
+    private fun run(context: Context, now: Boolean, limit: Limit): String {
         val server = server(context) ?: return "No server address yet"
         val text = open(server + UpdateList.NAME) { stream, _ ->
-            val bytes = stream.readNBytesUpTo(MAX_LIST + 1)
+            val bytes = stream.readNBytesUpTo(MAX_LIST + 1, limit)
             if (bytes.size > MAX_LIST) throw IOException("the list is too long")
             bytes.decodeToString()
         }
         val updates = UpdateList.parse(text) ?: return "The list on the server is not readable"
         val newer = UpdateList.newer(updates) { installedVersion(context, it) }
         if (newer.isEmpty()) return "Everything is up to date"
-        val deadline = SystemClock.elapsedRealtime() + MAX_CHECK_MS
         return newer.joinToString("; ") { update ->
             val tried = prefs(context).getString("tried ${update.app}", null)?.split(" ")?.mapNotNull { it.toLongOrNull() }
             if (!now && tried?.size == 2 && !UpdateList.isDue(update.versionCode, tried[0], tried[1], System.currentTimeMillis())) {
                 "${update.app} ${update.versionCode} was not installed; next try tomorrow. ${kidLockResult(context)}"
             } else {
-                fetch(context, server, update, now, deadline)
+                // One file that is missing must not keep the other apps from being updated.
+                try {
+                    fetch(context, server, update, now, limit)
+                } catch (e: IOException) {
+                    Log.w(TAG, "${update.app} not fetched", e)
+                    "${update.app}: ${e.message}"
+                }
             }
         }
     }
@@ -118,7 +132,7 @@ object Updater {
         "KidLock did not answer"
     }
 
-    private fun fetch(context: Context, server: String, update: Update, now: Boolean, deadline: Long): String {
+    private fun fetch(context: Context, server: String, update: Update, now: Boolean, limit: Limit): String {
         // Ask first, so an update that has to wait is not downloaded every hour.
         val ready = ask(context, if (now) "ready-now" else "ready", update.app)
         if (ready != "ready") return ready
@@ -126,12 +140,13 @@ object Updater {
         if (context.filesDir.usableSpace < 3 * update.size + SPARE) return "${update.app}: not enough free space"
         var complete = false
         try {
-            complete = download(context, server, update, deadline)
+            complete = download(context, server, update, limit)
         } finally {
             if (!complete) ask(context, "discard", null)
         }
-        if (!complete) return "${update.app}: the download was damaged"
+        // Noted for a damaged file too, or it would be downloaded again every hour.
         prefs(context).edit().putString("tried ${update.app}", "${update.versionCode} ${System.currentTimeMillis()}").commit()
+        if (!complete) return "${update.app}: the download was damaged"
         val answer = ask(context, if (now) "install-now" else "install", update.app)
         // Someone turned the screen on meanwhile. That was no real try, so the next check may try again.
         if (answer.startsWith("later")) prefs(context).edit().remove("tried ${update.app}").commit()
@@ -139,7 +154,7 @@ object Updater {
     }
 
     /** False when the file is not the one on the list. */
-    private fun download(context: Context, server: String, update: Update, deadline: Long): Boolean {
+    private fun download(context: Context, server: String, update: Update, limit: Limit): Boolean {
         val digest = MessageDigest.getInstance("SHA-256")
         var size = 0L
         open(server + update.file) { stream, _ ->
@@ -152,8 +167,7 @@ object Updater {
                     if (count < 0) break
                     size += count
                     if (size > update.size) break
-                    if (stopped) throw IOException("stopped")
-                    if (SystemClock.elapsedRealtime() > deadline) throw IOException("it took too long")
+                    limit.verify()
                     digest.update(buffer, 0, count)
                     out.write(buffer, 0, count)
                 }
@@ -186,11 +200,12 @@ object Updater {
         }
     }
 
-    private fun java.io.InputStream.readNBytesUpTo(limit: Int): ByteArray {
+    private fun java.io.InputStream.readNBytesUpTo(most: Int, limit: Limit): ByteArray {
         val out = java.io.ByteArrayOutputStream()
         val buffer = ByteArray(8 * 1024)
-        while (out.size() < limit) {
-            val count = read(buffer, 0, minOf(buffer.size, limit - out.size()))
+        while (out.size() < most) {
+            limit.verify()
+            val count = read(buffer, 0, minOf(buffer.size, most - out.size()))
             if (count < 0) break
             out.write(buffer, 0, count)
         }
@@ -200,9 +215,12 @@ object Updater {
 
 /** The regular check. */
 class UpdateJob : JobService() {
+    @Volatile private var stopped = false
+
     override fun onStartJob(params: JobParameters): Boolean {
+        stopped = false
         thread(name = "updates") {
-            Updater.check(applicationContext, now = false)
+            Updater.check(applicationContext, now = false) { stopped }
             jobFinished(params, false)
         }
         return true
@@ -210,7 +228,7 @@ class UpdateJob : JobService() {
 
     /** Wi-Fi went away halfway: stop, and let Android try again later. */
     override fun onStopJob(params: JobParameters): Boolean {
-        Updater.stopped = true
+        stopped = true
         return true
     }
 }

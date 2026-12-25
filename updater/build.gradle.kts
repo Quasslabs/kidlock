@@ -16,8 +16,8 @@ android {
         applicationId = "com.quasslabs.kidlock.updates"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0.0-beta.1"
+        versionCode = 3
+        versionName = "1.0.0-beta.3"
     }
 
     signingConfigs {
