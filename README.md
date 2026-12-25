@@ -244,14 +244,14 @@ Face unlock that relies on an ordinary camera can also be fooled by a photo or a
 
 ## Wireless updates (optional)
 
-KidLock has no network code, so a separate small app, **KidLock Updates** (the `updater` folder), looks for new versions. About once an hour on Wi-Fi it reads a list from a computer in your home, downloads what is newer, and hands it to KidLock. KidLock installs it without anyone tapping Install, which only a Device Owner may do.
+KidLock has no network code, so a separate small app, **KidLock Updates** (the `updater` folder), looks for new versions. It reads a list from a computer in your home, downloads what is newer, and hands it to KidLock. It asks Android for a check every hour on Wi-Fi, but Android may wait many hours on a device that is lying unused. KidLock installs it without anyone tapping Install, which only a Device Owner may do.
 
-- **It waits until the screen is off,** because an update closes the app. **Update now** in the app does not wait.
-- **It only updates KidLock, KidLock Updates and Spellwright,** and only when they are already installed. Android refuses a file with another signing key or an older version.
+- **It waits until the screen is off,** because an update closes the app. **Update now** in the app does not wait. KidLock itself is never updated during a session, because that would end the session.
+- **It only updates KidLock, KidLock Updates and Spellwright,** and only when they are already installed. The file must have a higher version than the installed app, and Android refuses another signing key. An update that fails is tried again a day later.
 - **Only an app signed with KidLock's own key can hand over updates.** If you build KidLock yourself, sign both apps with the same key.
 - **The server is any computer that serves files.** Plain http is accepted only for addresses inside the home. Prepare the folder with `tools/publish_updates.py`.
 
-Install KidLock first, then KidLock Updates. Then type the address in the app, or set it from a computer:
+Install KidLock first, then KidLock Updates. Then set the address from a computer. It cannot be changed on the device, so a child cannot point it somewhere else:
 
 ```
 adb shell content call --uri content://com.quasslabs.kidlock.updates.setup --method set-server --arg http://192.168.1.10:8080/tablets/

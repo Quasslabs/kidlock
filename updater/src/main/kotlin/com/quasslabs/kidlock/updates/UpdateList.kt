@@ -32,13 +32,22 @@ object UpdateList {
 
     /**
      * The updates that are newer than what is installed, given each app's [installed] version or null when it
-     * is not there. KidLock's own update comes last, because it may close the hand-over between the two apps.
+     * is not there. This app and then KidLock come last, because their updates end the check.
      */
     fun newer(updates: List<Update>, installed: (String) -> Long?): List<Update> =
         updates.filter { update -> installed(update.app)?.let { update.versionCode > it } ?: false }
-            .sortedBy { it.app == KIDLOCK }
+            .sortedBy { if (it.app == KIDLOCK) 2 else if (it.app == THIS_APP) 1 else 0 }
+
+    /**
+     * Whether to try [version] now, given the last version tried and when. A version that did not get installed
+     * is tried once a day, so a file Android refuses is not downloaded every hour.
+     */
+    fun isDue(version: Long, triedVersion: Long, triedAt: Long, now: Long): Boolean =
+        version != triedVersion || now - triedAt !in 0 until RETRY_MS
 
     const val KIDLOCK = "com.quasslabs.kidlock"
+    const val THIS_APP = "com.quasslabs.kidlock.updates"
+    const val RETRY_MS = 24 * 60 * 60_000L
 }
 
 /** The address of the folder with the updates. */

@@ -6,11 +6,13 @@ import android.content.ContentProvider
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageInfo
 import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
 import android.database.Cursor
 import android.net.Uri
 import android.os.Binder
+import android.os.Build
 import android.os.Bundle
 import android.os.ParcelFileDescriptor
 import android.os.PowerManager
@@ -23,24 +25,42 @@ import java.io.IOException
  * Installs updates that the separate KidLock Updates app has downloaded. KidLock has no network code of its
  * own; it is involved because only a Device Owner may install without anyone tapping Install.
  *
- * It only ever updates the apps in [APPS] that are already installed. Android itself refuses a file with a
- * different package name, signing key or an older version, so a tampered download cannot get in.
+ * It only ever updates the apps in [APPS] that are already installed, and only to a higher version. Android
+ * itself refuses a file with a different signing key, so a tampered download cannot get in.
  */
 object Updates {
     /** The apps that may be updated this way. All are published by the maker of KidLock. */
     val APPS = setOf("com.quasslabs.kidlock", "com.quasslabs.kidlock.updates", "com.quasslabs.spellwright")
 
+    private const val KIDLOCK = "com.quasslabs.kidlock"
     private const val TAG = "Updates"
     private const val FOLDER = "updates"
     private const val KEY_LAST = "updates_last_result"
 
     /** Null when an update of [packageName] may go ahead, else the reason why not. */
-    fun refusal(packageName: String, installed: Boolean, deviceOwner: Boolean, screenOn: Boolean, now: Boolean): String? = when {
+    fun refusal(
+        packageName: String,
+        installed: Boolean,
+        deviceOwner: Boolean,
+        inSession: Boolean,
+        screenOn: Boolean,
+        now: Boolean,
+    ): String? = when {
         packageName !in APPS -> "error: $packageName is not an app KidLock updates"
         !installed -> "error: $packageName is not installed"
         !deviceOwner -> "error: KidLock is not Device Owner"
+        // Closing KidLock ends the session, and nothing would lock the device again. So this always waits.
+        packageName == KIDLOCK && inSession -> "later: a session is running"
         // An update closes the app, so it waits until nobody is using the device, unless a parent asked for it.
         screenOn && !now -> "later: the screen is on"
+        else -> null
+    }
+
+    /** Null when the downloaded file is a newer version of [packageName], else what is wrong with it. */
+    fun wrongFile(packageName: String, foundName: String?, foundVersion: Long, installedVersion: Long): String? = when {
+        foundName != packageName -> "error: the file is not $packageName"
+        // Android would install the same version again, which closes the app each time.
+        foundVersion <= installedVersion -> "error: $packageName $foundVersion is not newer than $installedVersion"
         else -> null
     }
 
@@ -57,13 +77,31 @@ object Updates {
     /** "ready" when an update may go ahead, so nothing is downloaded in vain. */
     fun ready(context: Context, packageName: String, now: Boolean): String {
         val screenOn = context.getSystemService(PowerManager::class.java).isInteractive
-        return refusal(packageName, isInstalled(context, packageName), KidLock.isDeviceOwner(context), screenOn, now) ?: "ready"
+        val installed = installedVersion(context, packageName) != null
+        return refusal(packageName, installed, KidLock.isDeviceOwner(context), KidLock.inSession(context), screenOn, now) ?: "ready"
     }
 
+    /** Installs the download, which is gone afterwards whatever happens. */
     fun install(context: Context, packageName: String, now: Boolean): String {
-        ready(context, packageName, now).let { if (it != "ready") return it }
+        if (packageName !in APPS) return "error: $packageName is not an app KidLock updates"
         val apk = file(context, packageName)
+        return try {
+            ready(context, packageName, now).takeIf { it != "ready" }
+                ?: check(context, packageName, apk)
+                ?: commit(context, packageName, apk)
+        } finally {
+            apk.delete()
+        }
+    }
+
+    private fun check(context: Context, packageName: String, apk: File): String? {
         if (!apk.exists()) return "error: nothing was downloaded for $packageName"
+        val found = context.packageManager.getPackageArchiveInfo(apk.path, 0)
+        val installed = installedVersion(context, packageName) ?: return "error: $packageName is not installed"
+        return wrongFile(packageName, found?.packageName, found?.let { version(it) } ?: 0, installed)
+    }
+
+    private fun commit(context: Context, packageName: String, apk: File): String {
         val installer = context.packageManager.packageInstaller
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
             setAppPackageName(packageName) // Android refuses a file with any other name
@@ -82,12 +120,8 @@ object Updates {
             "installing $packageName"
         } catch (e: IOException) {
             fail(installer, id, packageName, e)
-        } catch (e: SecurityException) {
+        } catch (e: RuntimeException) { // refused by Android, or too many sessions
             fail(installer, id, packageName, e)
-        } catch (e: IllegalArgumentException) {
-            fail(installer, id, packageName, e)
-        } finally {
-            apk.delete()
         }
     }
 
@@ -104,12 +138,14 @@ object Updates {
         KidLock.prefs(context).edit().putString(KEY_LAST, text).apply()
     }
 
-    private fun isInstalled(context: Context, packageName: String) = try {
-        context.packageManager.getPackageInfo(packageName, 0)
-        true
+    private fun installedVersion(context: Context, packageName: String): Long? = try {
+        version(context.packageManager.getPackageInfo(packageName, 0))
     } catch (e: PackageManager.NameNotFoundException) {
-        false
+        null
     }
+
+    private fun version(info: PackageInfo): Long =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) info.longVersionCode else @Suppress("DEPRECATION") info.versionCode.toLong()
 
     private fun resultSender(context: Context, id: Int, packageName: String) = PendingIntent.getBroadcast(
         context,

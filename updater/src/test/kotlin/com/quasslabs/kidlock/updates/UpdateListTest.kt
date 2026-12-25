@@ -31,9 +31,18 @@ class UpdateListTest {
     }
 
     @Test fun onlyNewerVersionsOfInstalledAppsKidLockLast() {
-        val list = parse(entry(UpdateList.KIDLOCK, 3), entry("com.same", 2), entry("com.old", 1), entry("com.new", 3), entry("com.missing", 9))!!
-        val installed = mapOf(UpdateList.KIDLOCK to 2L, "com.same" to 2L, "com.old" to 2L, "com.new" to 2L)
-        assertEquals(listOf("com.new", UpdateList.KIDLOCK), UpdateList.newer(list) { installed[it] }.map { it.app })
+        val list = parse(entry(UpdateList.KIDLOCK, 3), entry(UpdateList.THIS_APP, 3), entry("com.same", 2), entry("com.old", 1), entry("com.new", 3), entry("com.missing", 9))!!
+        val installed = mapOf(UpdateList.KIDLOCK to 2L, UpdateList.THIS_APP to 2L, "com.same" to 2L, "com.old" to 2L, "com.new" to 2L)
+        assertEquals(listOf("com.new", UpdateList.THIS_APP, UpdateList.KIDLOCK), UpdateList.newer(list) { installed[it] }.map { it.app })
+    }
+
+    @Test fun aRefusedVersionIsTriedOnceADay() {
+        val day = UpdateList.RETRY_MS
+        assertTrue(UpdateList.isDue(3, triedVersion = 0, triedAt = 0, now = 5 * day))
+        assertTrue(UpdateList.isDue(4, triedVersion = 3, triedAt = 5 * day, now = 5 * day + 1))
+        assertFalse(UpdateList.isDue(3, triedVersion = 3, triedAt = 5 * day, now = 6 * day - 1))
+        assertTrue(UpdateList.isDue(3, triedVersion = 3, triedAt = 5 * day, now = 6 * day))
+        assertTrue("clock set back", UpdateList.isDue(3, triedVersion = 3, triedAt = 5 * day, now = day))
     }
 
     @Test fun plainHttpOnlyInsideTheHome() {

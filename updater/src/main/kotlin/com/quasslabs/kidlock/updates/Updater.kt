@@ -13,10 +13,9 @@ import android.content.pm.PackageManager
 import android.database.Cursor
 import android.net.Uri
 import android.os.Bundle
-import android.text.InputType
+import android.os.SystemClock
 import android.util.Log
 import android.widget.Button
-import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
 import java.io.IOException
@@ -35,7 +34,12 @@ object Updater {
     private const val JOB_ID = 1
     private const val EVERY_MS = 60 * 60_000L
     private const val TIMEOUT_MS = 20_000
+    private const val SPARE = 200L * 1024 * 1024
+    private const val MAX_CHECK_MS = 20 * 60_000L
     private const val MAX_LIST = 64 * 1024
+
+    /** Set when Android ends the job, for example because Wi-Fi went away. */
+    @Volatile var stopped = false
     private val kidLock = Uri.parse("content://com.quasslabs.kidlock.updates")
 
     private fun prefs(context: Context) = context.getSharedPreferences("updates", Context.MODE_PRIVATE)
@@ -67,6 +71,7 @@ object Updater {
      */
     @Synchronized
     fun check(context: Context, now: Boolean): String {
+        stopped = false
         val result = try {
             run(context, now)
         } catch (e: IOException) {
@@ -75,6 +80,9 @@ object Updater {
         } catch (e: SecurityException) {
             Log.w(TAG, "KidLock refused", e)
             "KidLock does not accept updates from this app"
+        } catch (e: RuntimeException) { // for example a KidLock too old to take updates
+            Log.w(TAG, "Check failed", e)
+            "The check failed: ${e.message}"
         }
         Log.i(TAG, result)
         val time = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date())
@@ -92,13 +100,46 @@ object Updater {
         val updates = UpdateList.parse(text) ?: return "The list on the server is not readable"
         val newer = UpdateList.newer(updates) { installedVersion(context, it) }
         if (newer.isEmpty()) return "Everything is up to date"
-        return newer.joinToString("; ") { fetch(context, server, it, now) }
+        val deadline = SystemClock.elapsedRealtime() + MAX_CHECK_MS
+        return newer.joinToString("; ") { update ->
+            val tried = prefs(context).getString("tried ${update.app}", null)?.split(" ")?.mapNotNull { it.toLongOrNull() }
+            if (!now && tried?.size == 2 && !UpdateList.isDue(update.versionCode, tried[0], tried[1], System.currentTimeMillis())) {
+                "${update.app} ${update.versionCode} was not installed; next try tomorrow. ${kidLockResult(context)}"
+            } else {
+                fetch(context, server, update, now, deadline)
+            }
+        }
     }
 
-    private fun fetch(context: Context, server: String, update: Update, now: Boolean): String {
+    /** What Android said about the last update KidLock tried. */
+    fun kidLockResult(context: Context): String = try {
+        "Last install: ${ask(context, "status", null)}"
+    } catch (e: RuntimeException) {
+        "KidLock did not answer"
+    }
+
+    private fun fetch(context: Context, server: String, update: Update, now: Boolean, deadline: Long): String {
         // Ask first, so an update that has to wait is not downloaded every hour.
-        val ready = ask(context, "ready", update.app, now)
+        val ready = ask(context, if (now) "ready-now" else "ready", update.app)
         if (ready != "ready") return ready
+        // The download, Android's copy of it, and the installed app all need room.
+        if (context.filesDir.usableSpace < 3 * update.size + SPARE) return "${update.app}: not enough free space"
+        var complete = false
+        try {
+            complete = download(context, server, update, deadline)
+        } finally {
+            if (!complete) ask(context, "discard", null)
+        }
+        if (!complete) return "${update.app}: the download was damaged"
+        prefs(context).edit().putString("tried ${update.app}", "${update.versionCode} ${System.currentTimeMillis()}").commit()
+        val answer = ask(context, if (now) "install-now" else "install", update.app)
+        // Someone turned the screen on meanwhile. That was no real try, so the next check may try again.
+        if (answer.startsWith("later")) prefs(context).edit().remove("tried ${update.app}").commit()
+        return answer
+    }
+
+    /** False when the file is not the one on the list. */
+    private fun download(context: Context, server: String, update: Update, deadline: Long): Boolean {
         val digest = MessageDigest.getInstance("SHA-256")
         var size = 0L
         open(server + update.file) { stream, _ ->
@@ -111,23 +152,18 @@ object Updater {
                     if (count < 0) break
                     size += count
                     if (size > update.size) break
+                    if (stopped) throw IOException("stopped")
+                    if (SystemClock.elapsedRealtime() > deadline) throw IOException("it took too long")
                     digest.update(buffer, 0, count)
                     out.write(buffer, 0, count)
                 }
             }
         }
-        val sum = digest.digest().joinToString("") { "%02x".format(it) }
-        if (size != update.size || sum != update.sha256) {
-            ask(context, "discard", null, now)
-            return "${update.app}: the download was damaged"
-        }
-        return ask(context, "install", update.app, now)
+        return size == update.size && digest.digest().joinToString("") { "%02x".format(it) } == update.sha256
     }
 
-    private fun ask(context: Context, what: String, app: String?, now: Boolean): String {
-        val method = if (now && what != "discard") "$what-now" else what
-        return context.contentResolver.call(kidLock, method, app, null)?.getString("result") ?: "KidLock did not answer"
-    }
+    private fun ask(context: Context, method: String, app: String?): String =
+        context.contentResolver.call(kidLock, method, app, null)?.getString("result") ?: "KidLock did not answer"
 
     private fun installedVersion(context: Context, app: String): Long? = try {
         val info = context.packageManager.getPackageInfo(app, 0)
@@ -172,38 +208,30 @@ class UpdateJob : JobService() {
         return true
     }
 
-    /** Try again later when Wi-Fi went away halfway. */
-    override fun onStopJob(params: JobParameters) = true
+    /** Wi-Fi went away halfway: stop, and let Android try again later. */
+    override fun onStopJob(params: JobParameters): Boolean {
+        Updater.stopped = true
+        return true
+    }
 }
 
-/** One screen: where the server is, the last result, and a button to update straight away. */
+/**
+ * One screen: where the server is, the last result, and a button to update straight away. The address cannot
+ * be changed here, because a child may get to this screen between sessions. See [SetupProvider].
+ */
 class UpdatesActivity : Activity() {
     private lateinit var status: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val pad = (20 * resources.displayMetrics.density).toInt()
-        val address = EditText(this).apply {
-            hint = "http://192.168.1.10:8080/tablets/"
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
-            setText(Updater.server(this@UpdatesActivity).orEmpty())
-        }
         status = TextView(this).apply { textSize = 18f }
         setContentView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             fitsSystemWindows = true
             setPadding(pad, pad, pad, pad)
-            addView(TextView(context).apply { text = "Folder with the updates, on a computer at home:" })
-            addView(address)
-            addView(Button(context).apply {
-                text = "Save"
-                setOnClickListener {
-                    status.text = if (Updater.setServer(context, address.text.toString())) {
-                        "Saved. It checks about once an hour on Wi-Fi."
-                    } else {
-                        "Use an https address, or an http address inside your home network."
-                    }
-                }
+            addView(TextView(context).apply {
+                text = Updater.server(context)?.let { "Updates come from $it" } ?: "Set the server from a computer. See the KidLock README."
             })
             addView(Button(context).apply {
                 text = "Update now"
@@ -225,7 +253,7 @@ class UpdatesActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        status.text = Updater.lastCheck(this)
+        status.text = "${Updater.lastCheck(this)}\n${Updater.kidLockResult(this)}"
     }
 }
 
@@ -244,7 +272,7 @@ class SetupProvider : ContentProvider() {
         val text = when (method) {
             "set-server" -> if (Updater.setServer(context, arg.orEmpty())) "server saved" else "error: address not accepted"
             "check" -> Updater.check(context, now = true)
-            "status" -> "server=${Updater.server(context)}; last=${Updater.lastCheck(context)}"
+            "status" -> "server=${Updater.server(context)}; last=${Updater.lastCheck(context)}; ${Updater.kidLockResult(context)}"
             else -> "error: use set-server, check or status"
         }
         return Bundle().apply { putString("result", text) }
