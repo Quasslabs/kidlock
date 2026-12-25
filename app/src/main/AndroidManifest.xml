@@ -20,6 +20,11 @@
         android:name="android.hardware.camera"
         android:required="false" />
 
+    <!-- Lets the separate KidLock Updates app hand over updates. Only for apps with KidLock's own signing key. -->
+    <permission
+        android:name="com.quasslabs.kidlock.permission.INSTALL_UPDATES"
+        android:protectionLevel="signature" />
+
     <!-- Package visibility (API 30+): lets the parent pick from every app with a home-screen icon. -->
     <queries>
         <intent>
@@ -30,6 +35,8 @@
         <intent>
             <action android:name="android.intent.action.TTS_SERVICE" />
         </intent>
+        <package android:name="com.quasslabs.kidlock.updates" />
+        <package android:name="com.quasslabs.spellwright" />
     </queries>
 
     <application
@@ -128,5 +135,16 @@
             android:name=".AdbControlProvider"
             android:authorities="com.quasslabs.kidlock.adb"
             android:exported="true" />
+
+        <!-- Takes updates from the KidLock Updates app, and from nothing else. -->
+        <provider
+            android:name=".UpdateProvider"
+            android:authorities="com.quasslabs.kidlock.updates"
+            android:exported="true"
+            android:permission="com.quasslabs.kidlock.permission.INSTALL_UPDATES" />
+
+        <receiver
+            android:name=".UpdateResultReceiver"
+            android:exported="false" />
     </application>
 </manifest>
