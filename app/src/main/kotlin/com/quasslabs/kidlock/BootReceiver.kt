@@ -14,9 +14,12 @@ class BootReceiver : BroadcastReceiver() {
             Intent.ACTION_BOOT_COMPLETED -> Bedtime.refresh(context)
             // Before the first PIN, setup is still going on. The clock sync that follows joining Wi-Fi
             // must not lock the device down and cut off ADB before the parent has chosen anything.
-            Intent.ACTION_MY_PACKAGE_REPLACED -> if (KidLock.hasPin(context)) {
-                Bedtime.refresh(context)
-                KidLock.lockHomeIfOpen(context) // the update closed KidLock, and its lock with it
+            Intent.ACTION_MY_PACKAGE_REPLACED -> {
+                Updates.clear(context) // the download of this very update
+                if (KidLock.hasPin(context)) {
+                    Bedtime.refresh(context)
+                    KidLock.lockHomeIfOpen(context) // the update closed KidLock, and its lock with it
+                }
             }
             Intent.ACTION_TIME_CHANGED,
             Intent.ACTION_TIMEZONE_CHANGED -> if (KidLock.hasPin(context)) Bedtime.refresh(context)

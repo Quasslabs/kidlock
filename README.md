@@ -242,6 +242,21 @@ Face unlock that relies on an ordinary camera can also be fooled by a photo or a
 
 **Ask for the screen lock during a session** (Android 9 or later) makes the child bring the device to a parent every time the screen has been off. Without it, Android skips the screen lock while an app is pinned. Turning on the device's own unlock above includes it.
 
+## Wireless updates (optional)
+
+KidLock has no network code, so a separate small app, **KidLock Updates** (the `updater` folder), looks for new versions. About once an hour on Wi-Fi it reads a list from a computer in your home, downloads what is newer, and hands it to KidLock. KidLock installs it without anyone tapping Install, which only a Device Owner may do.
+
+- **It waits until the screen is off,** because an update closes the app. **Update now** in the app does not wait.
+- **It only updates KidLock, KidLock Updates and Spellwright,** and only when they are already installed. Android refuses a file with another signing key or an older version.
+- **Only an app signed with KidLock's own key can hand over updates.** If you build KidLock yourself, sign both apps with the same key.
+- **The server is any computer that serves files.** Plain http is accepted only for addresses inside the home. Prepare the folder with `tools/publish_updates.py`.
+
+Install KidLock first, then KidLock Updates. Then type the address in the app, or set it from a computer:
+
+```
+adb shell content call --uri content://com.quasslabs.kidlock.updates.setup --method set-server --arg http://192.168.1.10:8080/tablets/
+```
+
 ## Daily use
 
 - Open KidLock: it shows the allowed apps as an icon grid, with a search box to find one quickly.

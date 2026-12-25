@@ -34,8 +34,8 @@ android {
         applicationId = "com.quasslabs.kidlock"
         minSdk = 26
         targetSdk = 34
-        versionCode = 9
-        versionName = "1.0.0-beta.8"
+        versionCode = 10
+        versionName = "1.0.0-beta.9"
     }
 
     sourceSets["main"].assets.srcDir("face-models/models")
