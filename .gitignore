@@ -10,3 +10,15 @@ captures/
 *.keystore
 *.p12
 app/face-models/
+
+# Secrets and signing keys - never commit these
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+keystore.properties
+secrets.json
+secrets.yaml
+secrets.yml
+credentials.json
