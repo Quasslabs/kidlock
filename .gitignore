@@ -6,6 +6,10 @@ local.properties
 captures/
 .externalNativeBuild/
 .cxx/
+*.jks
+*.keystore
+*.p12
+app/face-models/
 
 # Secrets and signing keys - never commit these
 .env
@@ -13,9 +17,6 @@ captures/
 !.env.example
 *.pem
 *.key
-*.p12
-*.jks
-*.keystore
 keystore.properties
 secrets.json
 secrets.yaml

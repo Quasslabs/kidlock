@@ -2,6 +2,28 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Curfew has to start on time. Android 12 uses the first, 13 and later the second. -->
+    <uses-permission
+        android:name="android.permission.SCHEDULE_EXACT_ALARM"
+        android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <!-- Lets the "Bedtime in 5 minutes" message show over an app. KidLock grants it to itself. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Hides other apps' floating windows while the bedtime screen is up (Android 12 and later). -->
+    <uses-permission android:name="android.permission.HIDE_OVERLAY_WINDOWS" />
+    <!-- Asks Android for its own face or fingerprint check. KidLock never sees the face or the camera. -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+
+    <!-- Optional photo for the unlock log. Asked for only when a parent turns that switch on. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature
+        android:name="android.hardware.camera"
+        android:required="false" />
+
+    <!-- Lets the separate KidLock Updates app hand over updates. Only for apps with KidLock's own signing key. -->
+    <permission
+        android:name="com.quasslabs.kidlock.permission.INSTALL_UPDATES"
+        android:protectionLevel="signature" />
 
     <!-- Package visibility (API 30+): lets the parent pick from every app with a home-screen icon. -->
     <queries>
@@ -9,24 +31,48 @@
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
         </intent>
+        <!-- The device's own voice, for the spoken directions of the face check. -->
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+        <package android:name="com.quasslabs.kidlock.updates" />
+        <package android:name="com.quasslabs.spellwright" />
     </queries>
 
     <application
         android:name=".KidLockApp"
         android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:supportsRtl="true"
         android:theme="@style/Theme.KidLock">
 
+        <!-- Exported because the launcher opens it; everything past the app list asks for a parent. -->
+        <!-- nosemgrep: java.android.security.exported_activity.exported_activity -->
         <activity
             android:name=".MainActivity"
-            android:exported="true">
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout"
+            android:exported="true"
+            android:launchMode="singleTask">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Home screen entry point. Disabled until the parent turns on "KidLock is the home screen". -->
+        <activity-alias
+            android:name=".HomeAlias"
+            android:enabled="false"
+            android:exported="true"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.HOME" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity-alias>
 
         <!--
             Root of every locked session. Runs in its own task and enters lock task
@@ -34,11 +80,27 @@
         -->
         <activity
             android:name=".LockActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout"
             android:excludeFromRecents="true"
             android:exported="false"
             android:launchMode="singleInstance"
             android:lockTaskMode="if_whitelisted"
             android:theme="@style/Theme.KidLock.Lock" />
+
+        <!-- Covers the device during curfew. Its own locked task, like LockActivity. -->
+        <activity
+            android:name=".BedtimeActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout"
+            android:resizeableActivity="false"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleInstance"
+            android:lockTaskMode="if_whitelisted"
+            android:theme="@style/Theme.KidLock.Lock" />
+
+        <receiver
+            android:name=".CurfewReceiver"
+            android:exported="false" />
 
         <receiver
             android:name=".AdminReceiver"
@@ -59,7 +121,30 @@
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
             </intent-filter>
         </receiver>
+
+        <!--
+            ADB control channel. Exported so the adb shell can reach it; the provider itself refuses
+            every caller except the adb shell and root, and only while ADB control is on.
+        -->
+        <provider
+            android:name=".AdbControlProvider"
+            android:authorities="com.quasslabs.kidlock.adb"
+            android:exported="true" />
+
+        <!-- Takes updates from the KidLock Updates app, and from nothing else. -->
+        <provider
+            android:name=".UpdateProvider"
+            android:authorities="com.quasslabs.kidlock.updates"
+            android:exported="true"
+            android:permission="com.quasslabs.kidlock.permission.INSTALL_UPDATES" />
+
+        <receiver
+            android:name=".UpdateResultReceiver"
+            android:exported="false" />
     </application>
 </manifest>

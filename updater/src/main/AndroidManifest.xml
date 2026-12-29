@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Keeps the regular check going after a restart. -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Declared by KidLock, and only granted to an app with KidLock's own signing key. -->
+    <uses-permission android:name="com.quasslabs.kidlock.permission.INSTALL_UPDATES" />
+
+    <queries>
+        <package android:name="com.quasslabs.kidlock" />
+        <package android:name="com.quasslabs.spellwright" />
+    </queries>
+
+    <!--
+        Plain http is allowed because the server is a computer in the same home, which has no certificate.
+        ServerAddress only accepts http for addresses inside the home. Android checks the signature of every
+        update, so a changed file is refused.
+    -->
+    <application
+        android:allowBackup="false"
+        android:icon="@android:drawable/stat_sys_download_done"
+        android:label="KidLock Updates"
+        android:usesCleartextTraffic="true"
+        android:theme="@android:style/Theme.DeviceDefault">
+
+        <!-- Exported because the launcher opens it. During a KidLock session it is not on the allowed list. -->
+        <!-- nosemgrep: java.android.security.exported_activity.exported_activity -->
+        <activity
+            android:name=".UpdatesActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <service
+            android:name=".UpdateJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
+        <!-- For setup from a computer. Android gives DUMP to the adb shell and to no ordinary app. -->
+        <provider
+            android:name=".SetupProvider"
+            android:authorities="com.quasslabs.kidlock.updates.setup"
+            android:exported="true"
+            android:permission="android.permission.DUMP" />
+    </application>
+</manifest>
