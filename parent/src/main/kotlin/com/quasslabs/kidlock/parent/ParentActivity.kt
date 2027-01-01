@@ -127,7 +127,7 @@ class ParentActivity : Activity() {
             null -> {
                 say(doubt?.let { "$it The status below is up to date. Check it before you try again." }.orEmpty())
                 if (doubt != null) next = READ_THIS_MS
-                doubt = null
+                if (visible) doubt = null // otherwise nobody has read it yet; the next look tells it again
                 shown = answer.getOrThrow()
                 shownAt = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date())
             }
@@ -234,7 +234,7 @@ class ParentActivity : Activity() {
         // Also there when the house was never reached, because signing in again is how the address is changed.
         content.addView(button("Sign out of this phone") {
             confirm("Sign out of this phone?", "You will need the PIN to come back.") { signOut() }
-        })
+        }.apply { isEnabled = true }) // never off, or a house that moved could not be found again
     }
 
     private fun card(computer: Computer) = section(computer.name).apply {
