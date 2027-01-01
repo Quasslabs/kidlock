@@ -33,6 +33,8 @@ def b64(data):
 
 
 def new_key():
+    # P-256 is what every Android key store supports.
+    # nosemgrep: python.cryptography.security.insufficient-ec-key-size.insufficient-ec-key-size
     return ec.generate_private_key(ec.SECP256R1()).private_bytes(
         serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()).decode()
 
@@ -54,6 +56,8 @@ def request(pem, device, action, pin=None, device_key=None, minutes=60, now=None
     body = {"device": device, "id": now, "action": action, "expires": now + minutes * 60_000}
     if pin is not None:
         key = serialization.load_der_public_key(base64.b64decode(device_key))
+        # SHA-1 only inside MGF1, where collisions do not matter; some Android versions accept nothing else there.
+        # nosemgrep: python.cryptography.security.insecure-hash-algorithms.insecure-hash-algorithm-sha1
         oaep = padding.OAEP(mgf=padding.MGF1(hashes.SHA1()), algorithm=hashes.SHA256(), label=None)
         body["secret"] = b64(key.encrypt(pin.encode(), oaep))
     data = json.dumps(body).encode()
