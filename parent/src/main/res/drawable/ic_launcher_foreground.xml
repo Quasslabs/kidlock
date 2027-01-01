@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- KidLock padlock with a house, for the parent app. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:pathData="M41,52 V42 a13,13 0 0 1 26,0 V52"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeWidth="7" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M38,48 H70 A6,6 0 0 1 76,54 V76 A6,6 0 0 1 70,82 H38 A6,6 0 0 1 32,76 V54 A6,6 0 0 1 38,48 Z" />
+    <path
+        android:fillColor="#1A6B4F"
+        android:pathData="M54,54 L65,64 H62 V75 H46 V64 H43 Z" />
+</vector>

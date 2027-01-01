@@ -257,6 +257,29 @@ Install KidLock first, then KidLock Updates. Then set the address from a compute
 adb shell content call --uri content://com.quasslabs.kidlock.updates.setup --method set-server --arg http://192.168.1.10:8080/tablets/
 ```
 
+## KidLock Parent (optional)
+
+**KidLock Parent** (the `parent` folder) is a separate app for the parent's own phone. It shows the children's computers and the lamps in the home: the curfew, whether a computer is on, who is using it, and buttons for extra time, lock, sign out and shut down. KidLock itself stays free of network code, and this app does not control KidLock on a child's device.
+
+It needs a small server in your home that answers the requests below. That server is not part of this repository. You sign in once with a PIN, and the server gives the phone its own key. Plain http is accepted only for addresses inside the home, so anyone on the same Wi-Fi who can record its traffic could copy that key. The phone stays signed in, so keep a screen lock on it.
+
+| Request, below `<address>/api/parent` | Body | Answer |
+|---|---|---|
+| `POST /login` | `{"pin": "..."}` | `{"token": "..."}`, or 403 with `{"wait": <seconds>}` |
+| `POST /logout` | `{}` | `{}` |
+| `GET` (the address itself) | | the status |
+| `POST /act` | `{"pc": "...", "action": "..."}` | the status |
+| `POST /lamp` | `{"lamp": "...", "on": true}` | the status, or 502 when the lamps do not answer |
+
+All but `/login` need the header `Authorization: Bearer <token>`, and answer 401 when the key is not valid. The actions are `add30`, `add60`, `tonight` (no curfew tonight), `normal`, `pause`, `lock`, `signout` and `shutdown`. The status is:
+
+```json
+{"boys": [{"pc": "id", "name": "Name", "line": "Allowed. Locks at 8:00 PM.", "link": "On, signed in.", "adult": false, "job": ""}],
+ "lamps": [{"id": "dad", "name": "Dad light", "on": true, "reachable": true, "note": ""}]}
+```
+
+`lamps` is `null` when they do not answer. Build it with `./gradlew :parent:assembleRelease`, using the same signing values as KidLock. To have the address filled in, set `kidlock.parent.server` in `local.properties` or `KIDLOCK_PARENT_SERVER` in the environment.
+
 ## Daily use
 
 - Open KidLock: it shows the allowed apps as an icon grid, with a search box to find one quickly.

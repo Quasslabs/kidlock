@@ -17,3 +17,4 @@ dependencyResolutionManagement {
 rootProject.name = "KidLock"
 include(":app")
 include(":updater")
+include(":parent")
