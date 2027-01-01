@@ -177,6 +177,26 @@
                 android:layout_marginTop="8dp"
                 android:text="Allow a computer to manage KidLock over ADB: install apps and change the allowed apps without this screen. Keeps USB debugging on, so anyone with a cable and an authorized computer can change settings." />
 
+            <LinearLayout
+                android:id="@+id/remoteSection"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="Recovery from a computer is on. The computer that set it up can remove or replace this device\'s screen lock, replace the KidLock PIN and turn on debugging." />
+
+                <Button
+                    android:id="@+id/remoteOffButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Turn off recovery" />
+            </LinearLayout>
+
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"

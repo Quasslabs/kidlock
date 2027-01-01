@@ -27,6 +27,7 @@ import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.SwitchCompat
 import java.util.Calendar
+import kotlin.concurrent.thread
 
 /**
  * Three states:
@@ -153,6 +154,14 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         })
+        findViewById<Button>(R.id.remoteOffButton).setOnClickListener {
+            withPin {
+                thread {
+                    Remote.turnOff(applicationContext) // waits for a check that is running
+                    runOnUiThread { toast("Recovery from a computer is off"); renderRemote() }
+                }
+            }
+        }
         findViewById<Button>(R.id.removeOwnerButton).setOnClickListener {
             // Without a PIN there is nothing to protect yet, and setup must stay easy to undo.
             if (KidLock.hasPin(this)) withPin { confirmRemoveOwner() } else confirmRemoveOwner()
@@ -284,6 +293,7 @@ class MainActivity : AppCompatActivity() {
         screenLockSwitch.isChecked = prefs.getBoolean(KidLock.KEY_SCREEN_LOCK, false)
         screenLockSwitch.isEnabled = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
         hour24Switch.isChecked = Bedtime.uses24Hour(this)
+        renderRemote()
         renderFaces()
         photoSwitch.isEnabled = UnlockCamera.hasFrontCamera(this)
         photoSwitch.isChecked = UnlockLog.photosEnabled(this) && UnlockCamera.hasPermission(this)
@@ -364,7 +374,7 @@ class MainActivity : AppCompatActivity() {
             (!debugSwitch.isChecked && shownBlockDebugging) || (!curfewSwitch.isChecked && Bedtime.isEnabled(this)) ||
             (!homeSwitch.isChecked && KidLock.isHomeScreen(this)) || (!installSwitch.isChecked && KidLock.blocksInstalls(this))
         if (weakens && KidLock.hasPin(this) && !openedWithPin) return withPin { apply() }
-        if (pin.isNotEmpty()) KidLock.setPin(this, pin)
+        if (pin.isNotEmpty() && !KidLock.setPin(this, pin)) return toast("The PIN could not be saved. Storage may be full.")
         KidLock.setMode(this, if (modeLight.isChecked) Mode.LIGHT else Mode.TOTAL)
         KidLock.setKidLevel(this, when {
             levelFree.isChecked -> KidLevel.FREE
@@ -460,6 +470,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun toast(message: String) = Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+
+    private fun renderRemote() {
+        findViewById<View>(R.id.remoteSection).visibility = if (Remote.isOn(this)) View.VISIBLE else View.GONE
+    }
 
     private fun renderFaces() {
         val faces = FaceStore.load(this)

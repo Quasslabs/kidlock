@@ -5,15 +5,18 @@ import android.app.job.JobInfo
 import android.app.job.JobParameters
 import android.app.job.JobScheduler
 import android.app.job.JobService
+import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.ContentProvider
 import android.content.ContentValues
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.database.Cursor
 import android.net.Uri
 import android.os.Bundle
 import android.os.SystemClock
+import android.os.UserManager
 import android.util.Log
 import android.widget.Button
 import android.widget.LinearLayout
@@ -59,6 +62,13 @@ object Updater {
         prefs(context).edit().putString(KEY_SERVER, address).commit()
         schedule(context)
         return true
+    }
+
+    /** Android drops the regular check in some cases, such as when this app is updated. Without it nothing is ever updated. */
+    fun keepScheduled(context: Context) {
+        if (!context.getSystemService(UserManager::class.java).isUserUnlocked) return // the address cannot be read yet
+        if (server(context) == null) return
+        if (context.getSystemService(JobScheduler::class.java).getPendingJob(JOB_ID) == null) schedule(context)
     }
 
     fun lastCheck(context: Context): String = prefs(context).getString(KEY_LAST, null) ?: "Not checked yet"
@@ -210,6 +220,13 @@ object Updater {
             out.write(buffer, 0, count)
         }
         return out.toByteArray()
+    }
+}
+
+/** Starts the regular check again after this app was updated, which ends it. */
+class UpdatedReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) Updater.keepScheduled(context)
     }
 }
 
