@@ -1,0 +1,5 @@
+<resources>
+    <color name="ic_launcher_background">#1A6B4F</color>
+
+    <style name="Theme.Parent" parent="@android:style/Theme.DeviceDefault.DayNight" />
+</resources>
