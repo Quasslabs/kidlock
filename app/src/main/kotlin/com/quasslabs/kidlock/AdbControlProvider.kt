@@ -34,7 +34,14 @@ class AdbControlProvider : ContentProvider() {
         // change and its policy update together, against other ADB calls and the Apply button.
         val token = Binder.clearCallingIdentity()
         try {
-            return result(synchronized(KidLock) { run(context, command, arg?.trim()) })
+            return result(
+                when (command) {
+                    // Not under that lock: these wait for Remote, which may itself be waiting for KidLock.
+                    AdbControl.Command.REMOTE_SETUP -> Remote.setUp(context, arg.orEmpty())
+                    AdbControl.Command.REMOTE_STATUS -> Remote.status(context)
+                    else -> synchronized(KidLock) { run(context, command, arg?.trim()) }
+                },
+            )
         } finally {
             Binder.restoreCallingIdentity(token)
         }
@@ -47,6 +54,7 @@ class AdbControlProvider : ContentProvider() {
         AdbControl.Command.SET_ADB_CONTROL -> setAdbControl(context, arg)
         AdbControl.Command.SET_BLOCK_DEBUGGING -> setBlockDebugging(context, arg)
         AdbControl.Command.SET_PAUSED -> setPaused(context, arg)
+        AdbControl.Command.REMOTE_SETUP, AdbControl.Command.REMOTE_STATUS -> error("handled in call()")
     }
 
     private fun setPaused(context: Context, arg: String?): String {

@@ -25,6 +25,9 @@
         android:name="com.quasslabs.kidlock.permission.INSTALL_UPDATES"
         android:protectionLevel="signature" />
 
+    <!-- KidLock's own half of the same check: the Updates app carries recovery requests for it and for no one else. -->
+    <uses-permission android:name="com.quasslabs.kidlock.permission.INSTALL_UPDATES" />
+
     <!-- Package visibility (API 30+): lets the parent pick from every app with a home-screen icon. -->
     <queries>
         <intent>
@@ -115,6 +118,17 @@
                 <action android:name="android.app.action.DEVICE_ADMIN_ENABLED" />
             </intent-filter>
         </receiver>
+
+        <!-- Recovery from a computer. Android itself keeps it running, also before the first unlock after a restart. -->
+        <service
+            android:name=".RemoteService"
+            android:directBootAware="true"
+            android:exported="true"
+            android:permission="android.permission.BIND_DEVICE_ADMIN">
+            <intent-filter>
+                <action android:name="android.app.action.DEVICE_ADMIN_SERVICE" />
+            </intent-filter>
+        </service>
 
         <receiver
             android:name=".BootReceiver"

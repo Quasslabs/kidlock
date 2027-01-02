@@ -41,6 +41,22 @@
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
 
+        <receiver
+            android:name=".UpdatedReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Carries recovery requests for KidLock, and for nothing else. -->
+        <provider
+            android:name=".RemoteProvider"
+            android:authorities="com.quasslabs.kidlock.updates.remote"
+            android:directBootAware="true"
+            android:exported="true"
+            android:permission="com.quasslabs.kidlock.permission.INSTALL_UPDATES" />
+
         <!-- For setup from a computer. Android gives DUMP to the adb shell and to no ordinary app. -->
         <provider
             android:name=".SetupProvider"

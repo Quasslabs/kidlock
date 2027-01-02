@@ -172,6 +172,7 @@ $KL --method disallow --arg com.example.app
 $KL --method set-adb-control --arg on         # or off
 $KL --method set-block-debugging --arg off    # or on; not enforced while ADB control is on
 $KL --method set-paused --arg on              # or off; see Pause below
+$KL --method remote-status                    # see Recovery from a computer
 ```
 
 The reply is a `Bundle[{result=...}]` line. A refused call shows a `SecurityException`.
@@ -256,6 +257,38 @@ Install KidLock first, then KidLock Updates. Then set the address from a compute
 ```
 adb shell content call --uri content://com.quasslabs.kidlock.updates.setup --method set-server --arg http://192.168.1.10:8080/tablets/
 ```
+
+## Recovery from a computer (optional)
+
+For the day somebody forgets a PIN, or changes one without telling you. A computer you choose can then replace the KidLock PIN, turn debugging back on, and, where Android allows it, remove or replace the device's own screen lock. It is off until that computer sets it up over ADB.
+
+- **Keys.** The computer keeps a private key. The device only gets the public half, and carries out nothing that is not signed with the private one. Each request is for one device, runs once, and runs out (after an hour unless you say otherwise). A new PIN is encrypted for that device.
+- **Answers.** The device signs what it did, so nobody else on the network can claim that a request was carried out or refused.
+- **The way there.** While its screen is on, the device asks a server on your home network for a request every 20 seconds, through the [KidLock Updates](#wireless-updates-optional) app. The server only passes text on and does not have to be trusted. Away from home, nothing happens.
+- **After a restart** the screen lock can be changed before anyone has unlocked the device, if it joins Wi-Fi by then. The other requests wait until its screen has been unlocked once.
+
+**The device's own screen lock needs the right setup order.** Android lets a Device Owner replace a forgotten screen lock only if the device had a Device Owner before its first setup was finished. On a device that was already in use when KidLock became Device Owner with the command under [Setup](#setup), Android has removed that ability for good, and only a factory reset brings it back. `remote-status` tells which one you have: `ready`, `waiting for one normal unlock`, or `not possible on this device until a factory reset`. Where it is not possible, you can still do without a separate screen lock: turn on **KidLock is the home screen** and remove the device's own PIN. KidLock's PIN is then the only one, and that one can be replaced.
+
+To set it up, with ADB control on and both apps installed:
+
+```bash
+pip install cryptography
+python tools/remote.py new-key                       # keep this in a password manager
+export KIDLOCK_REMOTE_KEY="$(<command of your password manager that prints that key>)"    # keeps it out of the shell history
+python tools/remote.py public-key
+adb shell "content call --uri content://com.quasslabs.kidlock.adb --method remote-setup --arg '<server address> <public key>'"
+```
+
+The reply has the name of the device and its two keys. To send something, make a request and put it on the server:
+
+```bash
+python tools/remote.py request debugging --device <device>
+python tools/remote.py request set-kidlock-pin --device <device> --device-key <key>    # type the PIN, then Enter
+```
+
+The server answers `GET <server address>/<device>` with that line, or with nothing when there is no request. It also gets a `POST` at the same address with the answer. `python tools/remote.py answer --answer-key <answer_key>` checks that one and shows what it says, such as `{"id": 1800000000000, "result": "done: KidLock has the new PIN"}`. To take a request back, send a `cancel` request in its place: older ones are worthless once the device has seen it. Plain `http` works only for addresses on the home network.
+
+**The trade-off:** whoever has the private key and can reach that server gets into the device. Parent settings shows when recovery is on, and **Turn off recovery** there, which takes the KidLock PIN, ends it.
 
 ## KidLock Parent (optional)
 

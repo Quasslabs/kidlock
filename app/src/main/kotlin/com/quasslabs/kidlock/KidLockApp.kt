@@ -27,12 +27,21 @@ import java.security.SecureRandom
 class KidLockApp : Application() {
     override fun onCreate() {
         super.onCreate()
-        UnlockLog.prune(this)
+        // After a restart KidLock already runs before the first unlock, for Remote. Its settings and its log
+        // cannot be read until then.
+        if (Remote.isUserUnlocked(this)) {
+            UnlockLog.prune(this)
+        } else {
+            registerReceiver(object : BroadcastReceiver() {
+                override fun onReceive(context: Context, intent: Intent) = UnlockLog.prune(context)
+            }, IntentFilter(Intent.ACTION_USER_UNLOCKED))
+        }
         // During a session, turning the screen off and on brings up the session screen (Back to app /
         // Done), so there is always a way to the PIN even when the app ignores Back. A Device Owner
         // is exempt from Android's background activity start limits, so this works from a receiver.
         registerReceiver(object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
+                if (!Remote.isUserUnlocked(context)) return
                 if (Bedtime.isLocked(context)) {
                     Bedtime.refresh(context)
                     return
@@ -370,6 +379,7 @@ object KidLock {
     fun releaseDeviceOwner(context: Context) {
         val dpm = dpm(context)
         val admin = admin(context)
+        Remote.turnOff(context)
         ALL_RESTRICTIONS.forEach { dpm.clearUserRestriction(admin, it) }
         dpm.setLockTaskPackages(admin, emptyArray())
         setHomeScreen(context, false)
@@ -380,14 +390,20 @@ object KidLock {
 
     fun hasPin(context: Context) = prefs(context).contains(KEY_PIN_HASH)
 
-    fun setPin(context: Context, pin: String) {
+    /** False when it could not be saved. */
+    fun setPin(context: Context, pin: String): Boolean {
         val salt = ByteArray(16).also { SecureRandom().nextBytes(it) }.toHex()
-        prefs(context).edit()
+        val prefs = prefs(context)
+        val before = prefs.getString(KEY_PIN_SALT, null) to prefs.getString(KEY_PIN_HASH, null)
+        val saved = prefs.edit()
             .putString(KEY_PIN_SALT, salt)
             .putString(KEY_PIN_HASH, Pin.hash(salt, pin))
             .remove(KEY_PIN_FAILS)
             .remove(KEY_PIN_LOCKED_UNTIL)
-            .apply()
+            .commit()
+        // Android keeps the new PIN in memory even when it could not be saved, so put the old one back.
+        if (!saved) prefs.edit().putString(KEY_PIN_SALT, before.first).putString(KEY_PIN_HASH, before.second).apply()
+        return saved
     }
 
     /** Milliseconds until another PIN attempt is allowed; 0 when not locked out. */
